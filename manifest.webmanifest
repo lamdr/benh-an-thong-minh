@@ -1,0 +1,18 @@
+{
+  "name": "Bệnh án thông minh",
+  "short_name": "Bệnh án",
+  "description": "Xem sổ bệnh án mã hóa AES-256 trên điện thoại (Google Drive · Chỉ xem · 100% riêng tư)",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f8f7",
+  "theme_color": "#056359",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
