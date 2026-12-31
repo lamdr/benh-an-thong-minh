@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#056359">
+  <title>Chính sách bảo mật · Bệnh án thông minh</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --text: #152522;
+      --muted: #526762;
+      --brand: #056359;
+      --border: #dfe7e4;
+      --soft: #edf6f4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 24px 16px 48px;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: 0 2px 12px rgba(5, 99, 89, 0.05);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      color: var(--brand);
+      line-height: 1.3;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 2px;
+    }
+    .badge {
+      display: inline-block;
+      background: var(--soft);
+      color: var(--brand);
+      font-weight: 600;
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      margin: 8px 0 20px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 22px 0 8px;
+      color: var(--text);
+    }
+    p, li {
+      font-size: 14.5px;
+      color: #243834;
+    }
+    ul {
+      padding-left: 20px;
+      margin: 6px 0 12px;
+    }
+    li { margin-bottom: 6px; }
+    code {
+      background: #f0f4f3;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--brand);
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 28px 0;
+    }
+    .footer {
+      margin-top: 24px;
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    a {
+      color: var(--brand);
+      text-decoration: none;
+    }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <article class="card">
+      <div class="brand">
+        <img src="icon.svg" alt="Bệnh án thông minh">
+        <div>
+          <h1>Chính sách bảo mật · Privacy Policy</h1>
+          <div class="sub">Ứng dụng Bệnh án thông minh · Cập nhật ngày 31/12/2026</div>
+        </div>
+      </div>
+
+      <div class="badge">
+        Không máy chủ trung gian · Dữ liệu nằm hoàn toàn trên thiết bị và Google Drive cá nhân của bạn
+      </div>
+
+      <h2>1. Dữ liệu được lưu trữ ở đâu?</h2>
+      <p>
+        <strong>Bệnh án thông minh</strong> là phần mềm quản lý hồ sơ bệnh án cá nhân chạy trực tiếp trên máy tính (macOS, Windows) và trình duyệt điện thoại của người dùng. Chúng tôi <strong>không vận hành máy chủ lưu trữ bệnh án</strong> và không bao giờ thu thập, đọc, bán hoặc chia sẻ hồ sơ bệnh nhân của bạn cho bất kỳ bên thứ ba nào.
+      </p>
+
+      <h2>2. Quyền truy cập Google Drive được sử dụng như thế nào?</h2>
+      <p>Khi bạn chủ động chọn tính năng <strong>Đồng bộ Google Drive</strong>, ứng dụng chỉ yêu cầu hai quyền tối thiểu:</p>
+      <ul>
+        <li>
+          <code>https://www.googleapis.com/auth/drive.appdata</code> — Chỉ đọc và ghi tệp đồng bộ (<code>BenhAn-Sync.json</code>) trong <strong>thư mục ẩn dành riêng cho ứng dụng (App Data Folder)</strong> trên Google Drive của chính bạn. Ứng dụng <strong>không thể xem, sửa hay xóa</strong> bất kỳ tệp hay thư mục nào khác trên Google Drive của bạn.
+        </li>
+        <li>
+          <code>https://www.googleapis.com/auth/userinfo.email</code> — Chỉ dùng để hiển thị địa chỉ Gmail đang kết nối trong giao diện ứng dụng.
+        </li>
+      </ul>
+
+      <h2>3. Bảo mật &amp; Quyền kiểm soát của người dùng</h2>
+      <ul>
+        <li>Trên máy tính, dữ liệu bệnh án và khóa xác thực được mã hóa cục bộ trên ổ đĩa của bạn.</li>
+        <li>Trên điện thoại, dữ liệu đồng bộ chỉ được lưu tạm trong bộ nhớ trình duyệt (IndexedDB) để xem ngoại tuyến và bị xóa sạch ngay khi bạn bấm <strong>Thoát</strong>.</li>
+        <li>Bạn có thể ngắt kết nối và thu hồi toàn bộ quyền truy cập bất cứ lúc nào trong ứng dụng hoặc tại trang <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Quản lý quyền truy cập tài khoản Google</a>.</li>
+      </ul>
+
+      <h2>4. Tuân thủ Chính sách dữ liệu người dùng của Google API</h2>
+      <p>
+        Việc sử dụng và truyền thông tin nhận được từ Google API của <strong>Bệnh án thông minh</strong> tuân thủ nghiêm ngặt
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, bao gồm các yêu cầu về Giới hạn sử dụng (Limited Use). Dữ liệu không bao giờ được dùng cho quảng cáo hoặc huấn luyện mô hình AI.
+      </p>
+
+      <hr>
+
+      <h2>Privacy Policy (English Summary)</h2>
+      <p>
+        <strong>Bệnh án thông minh</strong> is a local-first personal clinical record application for macOS, Windows, and mobile browsers. We do <strong>not</strong> operate any central backend server to store, inspect, sell, or share your clinical records.
+      </p>
+      <ul>
+        <li>
+          <strong>Google Drive Sync (Optional):</strong> When enabled by the user, the app requests only <code>drive.appdata</code> (access restricted exclusively to the app's hidden application data folder on the user's own Google Drive) and <code>userinfo.email</code> (solely to display the signed-in email address). The app cannot access any other files or folders in your Google Drive.
+        </li>
+        <li>
+          <strong>Data Control &amp; Revocation:</strong> Users may disconnect Google Drive, clear cached browser data (IndexedDB), or revoke OAuth access at any time via <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account Permissions</a>.
+        </li>
+        <li>
+          <strong>Google API Limited Use:</strong> Use and transfer of information received from Google APIs strictly adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.
+        </li>
+      </ul>
+
+      <h2>Liên hệ · Contact</h2>
+      <p>
+        Nếu có câu hỏi về quyền riêng tư hoặc bảo mật dữ liệu, vui lòng liên hệ:<br>
+        Email: <a href="mailto:tunglam.yhn@gmail.com">tunglam.yhn@gmail.com</a>
+      </p>
+
+      <div class="footer">
+        <span>© 2026 Bệnh án thông minh</span>
+        <a href="./">← Quay lại ứng dụng</a>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
