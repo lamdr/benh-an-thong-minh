@@ -1,4 +1,4 @@
-const CACHE = 'benhan-mobile-v2';
+const CACHE = 'benhan-mobile-v3';
 const ASSETS = ['./', './index.html', './app.css', './app.js', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', e => {

@@ -227,6 +227,7 @@
     if (/^CI[-−]?$/i.test(s.trim()) && s.trim() !== 'Cl') s = 'Cl';
     s = s.replace(/\b(LDL|HDL|VLDL|Non\s*-?\s*HDL)\s*[-–—]\s*(C|Cholesterol)\b/gi, (_, a, b) => a.replace(/\s+/g, '').toUpperCase() + '-' + (b.length === 1 ? b.toUpperCase() : 'C'));
     s = s.replace(/\s{2,}/g, ' ').replace(/^[-:.,;\s]+|[-:.,;\s]+$/g, '').trim();
+    if (/^(?:(?:uoc tinh\s+)?(?:do|muc)\s+loc\s+cau\s+than|mlct|e?gfr)(?:\b|[-–—_/(\s]|$)/.test(fold(s))) return 'Mức lọc cầu thận';
     return s || String(raw || '').trim();
   }
 
@@ -246,14 +247,14 @@
       .replace(/^(?:na|natri|sodium)\s*[-+]?$/, 'na')
       .replace(/^(?:k|kali|potassium)\s*[-+]?$/, 'k')
       .replace(/^(?:ca|calci|canxi|calcium)\s*(?:2?\+)?$/, 'ca')
-      .replace(/^(?:do loc cau than|mlct|egfr|gfr).*$/, 'egfr');
+      .replace(/^(?:(?:uoc tinh\s+)?(?:do|muc)\s+loc\s+cau\s+than|mlct|e?gfr).*$/, 'egfr');
   }
 
   const labPanelDefs = [
     { id: 'glucose', title: 'Đường huyết', re: /\b(?:glucose|glu|hba1c|a1c|insulin|c[- ]?peptide|fructosamine)\b|duong huyet/i },
     { id: 'lipid', title: 'Mỡ máu', re: /\b(?:cholesterol|triglycerid(?:e)?|ldl|hdl|vldl|non[- ]?hdl|apoa|apob|lp\s*\(a\))\b|mo mau|lipid/i },
     { id: 'liver', title: 'Chức năng gan – mật', re: /\b(?:ast|alt|got|gpt|sgot|sgpt|ggt|gamma[- ]?gt|alp|phosphatase|bilirubin|bil[- ]?(?:t|d|i)|albumin|protein toan phan|total protein|globulin|ldh)\b|men gan|chuc nang gan/i },
-    { id: 'kidney', title: 'Chức năng thận & Điện giải', re: /\b(?:creatinin(?:e)?|egfr|gfr|ure|urea|bun|acid uric|uric|cystatin|natri|kali|clo|calci|magie|phospho|dien giai|mlct)\b|\b(?:na|k|cl|ca|mg)\s*[+-]?(?:\b|$)|chuc nang than|do loc cau than/i },
+    { id: 'kidney', title: 'Chức năng thận & Điện giải', re: /\b(?:creatinin(?:e)?|egfr|gfr|ure|urea|bun|acid uric|uric|cystatin|natri|kali|clo|calci|magie|phospho|dien giai|mlct)\b|\b(?:na|k|cl|ca|mg)\s*[+-]?(?:\b|$)|chuc nang than|(?:do|muc) loc cau than/i },
     { id: 'cbc', title: 'Công thức máu', re: /\b(?:wbc|rbc|hgb|hb|hct|mcv|mch|mchc|rdw|plt|mpv|pdw|pct|neu|neut|lym|lymph|mono|eos|eosin|baso|retic)\b|bach cau|hong cau|tieu cau|huyet sac to/i },
     { id: 'thyroid', title: 'Tuyến giáp & Nội tiết', re: /\b(?:tsh|ft3|ft4|t3|t4|anti[- ]?tpo|anti[- ]?tg|cortisol|prolactin|testosterone|estradiol|fsh|lh|pth)\b|tuyen giap/i },
     { id: 'other_blood', title: 'Viêm / Vi chất & Khác', re: null }
@@ -382,6 +383,32 @@
   const otherImages = v => (v.photos || []).filter(id => !tonguePics(v).some(t => t.id === id) && !notePics(v).includes(id));
   const visitTitle = v => v.reason || v.diagnosis || (v.labs?.length && !examText(v) ? 'Xét nghiệm' : 'Khám bệnh');
   const hasRx = v => v.formula || v.rxUse || v.herbs?.length;
+  const hasCare = v => hasRx(v) || v.diagnosis || v.exercise || v.diet || v.plan;
+  function isLabOnly(v) {
+    if (!v) return false;
+    if (v.recordType === 'lab') return true;
+    const hasLabData = (v.labs?.length || 0) > 0 || otherImages(v).length > 0;
+    if (!hasLabData) return false;
+    return !v.reason?.trim() && !examText(v).trim() && !v.pulse?.trim() && !tonguePics(v).length && !notePics(v).length && !hasCare(v) && !(v.findings?.length);
+  }
+  const clinicalVisits = p => (p?.visits || []).filter(v => !isLabOnly(v));
+  const labRecordDate = v => {
+    const ds = (v?.labs || []).map(l => labDate(l, v)).filter(validDate).sort();
+    return ds.at(-1) || v?.date || '';
+  };
+  const labRecords = p => (p?.visits || []).filter(isLabOnly).sort((a, b) => labRecordDate(b).localeCompare(labRecordDate(a)) || b.id - a.id);
+  function labRecordTitle(v) {
+    const gs = [...new Set((v.labs || []).map(labGroup))];
+    if (gs.length === 1) return labGroupNames[gs[0]] || 'Xét nghiệm';
+    if (gs.length > 1) return 'Xét nghiệm tổng hợp';
+    return otherImages(v).length ? 'Phiếu xét nghiệm' : 'Xét nghiệm';
+  }
+  function labRecordCaption(v) {
+    const abn = (v.labs || []).filter(l => { const s = labStatus(l); return s === 'Cao' || s === 'Thấp'; });
+    if (abn.length) return abn.slice(0, 4).map(l => `${cleanLabName(l.name)} ${l.value}`).join(' · ') + (abn.length > 4 ? ` (+${abn.length - 4})` : '');
+    if (v.labs?.length) return v.labs.slice(0, 4).map(l => cleanLabName(l.name)).join(' · ') + (v.labs.length > 4 ? ` (+${v.labs.length - 4})` : '');
+    return otherImages(v).length ? `${otherImages(v).length} ảnh phiếu` : '';
+  }
   const initials = p => esc((p.name || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase());
 
   // --- App State ---
@@ -395,11 +422,13 @@
   let sortAlpha = false;
   let selectedId = null;
   let selectedVisitId = null;
-  let tab = 0; // 0: Tổng quan, 1: Đối chiếu, 2: Xét nghiệm, 3: Lịch sử & TT
+  let tab = 0; // 0: Tổng quan, 1: Theo dõi, 2: Lịch sử
   let labFilter = 'blood';
   let metricIdx = 0;
   let cmpScope = 'all';
   let cmpGroup = 'all';
+  let cmpLabsCollapsed = false;
+  let cmpCollapsedPanels = new Set();
 
   const person = () => vaultData?.db?.patients?.find(p => p.id === selectedId) || null;
   const photoSrc = id => vaultData?.photos?.[id] ? 'data:image/jpeg;base64,' + vaultData.photos[id] : '';
@@ -559,11 +588,16 @@
         <input type="search" id="searchBox" placeholder="Tìm tên, SĐT hoặc mã BA…" value="${esc(query)}">
         <button type="button" class="small" data-a="toggleSort">${sortAlpha ? 'A–Z' : 'Mới nhất'}</button>
       </div>
-      ${filtered.map(p => `<button type="button" class="patientRow" data-a="openP:${p.id}">
+      ${filtered.map(p => {
+        const cv = clinicalVisits(p), lr = labRecords(p);
+        const countTxt = cv.length ? `${cv.length} lần` : lr.length ? `${lr.length} XN` : '0 lần';
+        const lastD = cv[0]?.date || (lr[0] ? labRecordDate(lr[0]) : '');
+        return `<button type="button" class="patientRow" data-a="openP:${p.id}">
         <div class="avatar a${p.id % 6}">${initials(p)}</div>
         <div class="pInfo"><b>${esc(p.name)}</b><small>${[p.sex, p.dob ? p.dob.slice(0, 4) + ' (' + age(p.dob) + 't)' : '', code(p)].filter(Boolean).map(esc).join(' · ')}</small></div>
-        <div class="pMeta">${p.visits?.length || 0} lần<br><small>${p.visits?.[0]?.date ? shortD(p.visits[0].date) : ''}</small></div>
-      </button>`).join('') || `<div class="card center muted">${query ? 'Không tìm thấy bệnh nhân phù hợp.' : 'Chưa có bệnh nhân.'}</div>`}
+        <div class="pMeta">${countTxt}<br><small>${lastD ? shortD(lastD) : ''}</small></div>
+      </button>`;
+      }).join('') || `<div class="card center muted">${query ? 'Không tìm thấy bệnh nhân phù hợp.' : 'Chưa có bệnh nhân.'}</div>`}
     </div>`;
     $('#searchBox').oninput = e => { query = e.target.value; renderList(); const s = $('#searchBox'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); };
   }
@@ -586,27 +620,42 @@
       ${phoneBtn}
     </div>`;
 
-    const tabBar = `<div class="tabs">${['Tổng quan', 'Đối chiếu', 'Xét nghiệm', 'Lịch sử'].map((t, i) =>
+    const tabBar = `<div class="tabs">${['Tổng quan', 'Theo dõi', 'Lịch sử'].map((t, i) =>
       `<button type="button" class="${tab === i ? 'on' : ''}" data-a="tab:${i}">${t}</button>`
     ).join('')}</div>`;
 
     let body = '';
-    if (tab === 0) body = renderOverviewTab(p, visits);
-    else if (tab === 1) body = renderCompareTab(p, visits);
-    else if (tab === 2) body = renderLabsTab(p);
-    else body = renderHistoryTab(p, visits);
+    if (tab === 0) body = renderOverviewTab(p);
+    else if (tab === 1) body = renderFollowupTab(p);
+    else body = renderHistoryTab(p);
 
     $('#app').innerHTML = header + `<div class="page">${allergy}${topCard}${tabBar}${body}</div>`;
-    if (tab === 2) drawMobileChart(p);
+    if (tab === 1) drawMobileChart(p);
   }
 
   function def(label, val) {
     return val ? `<div class="def"><small>${esc(label)}</small><div class="val">${esc(val)}</div></div>` : '';
   }
 
-  function renderOverviewTab(p, visits) {
-    if (!visits.length) return `<div class="card center muted">Chưa có lần khám nào.</div>`;
-    const v = visits[0];
+  function renderOverviewTab(p) {
+    const cVisits = clinicalVisits(p);
+    if (!cVisits.length) {
+      const latestApproved = [];
+      for (const s of series(p)) {
+        const r = [...s.rows].reverse().find(x => x.approved);
+        if (r) latestApproved.push({ name: s.name, value: r.value, unit: s.unit, reference: r.reference || '', group: s.group });
+      }
+      if (!latestApproved.length && !series(p).length) return `<div class="card center muted">Chưa có lần khám nào.</div>`;
+      return `<div class="card">
+        <h2>Cận lâm sàng</h2>
+        ${latestApproved.length ? latestApproved.map(l => {
+          const st = labStatus(l), out = st === 'Cao' || st === 'Thấp';
+          return `<div style="margin:5px 0"><b>${esc(l.name)}:</b> <span class="${out ? 'outside' : ''}">${esc(l.value)} ${esc(l.unit)}${out ? ' (' + st + ')' : ''}</span>${l.reference ? ` <span class="muted">[${esc(l.reference)}]</span>` : ''}</div>`;
+        }).join('') : '<p class="muted">Chưa có chỉ số đã duyệt.</p>'}
+        <button type="button" class="small" style="margin-top:8px" data-a="tab:1">Theo dõi →</button>
+      </div>`;
+    }
+    const v = cVisits[0];
     const subj = (v.findings || []).filter(r => r.field === 'subjective').map(r => r.text).join('\n');
     const obj = (v.findings || []).filter(r => r.field === 'objective').map(r => r.text).join('\n');
     const approved = (v.labs || []).filter(l => l.approved === true);
@@ -630,45 +679,88 @@
     </div>${rxHtml}`;
   }
 
-  function renderCompareTab(p, visits) {
-    const recent = visits.slice(0, 3).slice().reverse();
-    const visitCard = recent.length ? `<div class="card"><h2>Đối chiếu lâm sàng (${recent.length} lần gần nhất)</h2>
+  function renderCompareRx(v, prev) {
+    if (!hasRx(v)) return '<span class="muted">—</span>';
+    const prevHerbs = prev?.herbs?.length ? new Map(prev.herbs.filter(h => h.name?.trim()).map(h => [fold(h.name), h])) : null;
+    const curHerbs = (v.herbs || []).filter(h => h.name?.trim() || h.dose?.trim());
+    const curKeys = new Set(curHerbs.map(h => fold(h.name)));
+    const fHtml = v.formula ? `<div class="cmpRxName">${esc(v.formula)}</div>` : '';
+    const hHtml = curHerbs.length ? `<div class="cmpHerbList">${curHerbs.map(h => {
+      const key = fold(h.name), old = prevHerbs?.get(key);
+      if (prevHerbs && !old) return `<span class="cmpHerb herbAdd">+ ${esc(h.name)}${h.dose ? ' <b>' + esc(h.dose) + '</b>' : ''}</span>`;
+      if (old && fold(old.dose || '') !== fold(h.dose || '')) return `<span class="cmpHerb herbMod">${esc(h.name)} <b>${esc(h.dose || '—')}</b> <small>(${esc(old.dose || '—')}→)</small></span>`;
+      return `<span class="cmpHerb">${esc(h.name)}${h.dose ? ' <b>' + esc(h.dose) + '</b>' : ''}</span>`;
+    }).join('')}</div>` : '';
+    const removed = prevHerbs && curHerbs.length ? [...prevHerbs.values()].filter(h => !curKeys.has(fold(h.name))) : [];
+    const rHtml = removed.length ? `<div class="cmpRxRemoved">Bỏ: ${removed.map(h => `<s>${esc(h.name)}</s>`).join(', ')}</div>` : '';
+    const uHtml = v.rxUse ? `<div class="cmpRxUse">${esc(v.rxUse)}</div>` : '';
+    return `<div class="cmpRx">${fHtml}${hHtml}${rHtml}${uHtml}</div>`;
+  }
+
+  function renderFollowupTab(p) {
+    const cVisits = clinicalVisits(p);
+    const recent = cVisits.slice(0, 3).slice().reverse();
+    const visitCard = recent.length ? `<div class="card"><h2>Đối chiếu lần khám</h2>
       <div class="tableScroll"><table class="stickyCol"><thead><tr><th>Mục</th>${recent.map(v => `<th>${vn(v.date)}</th>`).join('')}</tr></thead><tbody>
         <tr><td><b>Triệu chứng</b></td>${recent.map(v => `<td style="min-width:155px;white-space:pre-wrap">${esc(examText(v)) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
         <tr><td><b>Mạch tượng</b></td>${recent.map(v => `<td>${esc(v.pulse) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
         <tr><td><b>Chẩn đoán</b></td>${recent.map(v => `<td>${esc(v.diagnosis) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
+        <tr><td><b>Bài thuốc</b></td>${recent.map((v, i) => `<td style="min-width:170px">${renderCompareRx(v, i > 0 ? recent[i - 1] : null)}</td>`).join('')}</tr>
       </tbody></table></div></div>` : '';
+
+    const { all, list, counts } = activeSeries(p);
+    if (!all.length) return visitCard + `<div class="card center muted">Chưa có kết quả xét nghiệm nào.</div>`;
+    if (!list[metricIdx]) metricIdx = 0;
+    const lab = list[metricIdx];
+    const filters = [['blood', 'Máu', counts.blood], ['urine', 'Nước tiểu', counts.urine], ...(counts.other ? [['other', 'Khác', counts.other]] : []), ['all', 'Tất cả', all.length]];
+    const chartCard = lab ? `<div class="card">
+      <h2>${esc(lab.name)} <small class="muted">(${labGroupShort[lab.group]})</small></h2>
+      <div class="chipRow" style="margin-top:8px">${filters.map(([k, t, n]) => `<button type="button" class="chipBtn ${labFilter === k ? 'on' : ''}" data-a="labF:${k}">${t} (${n})</button>`).join('')}</div>
+      <div id="mobPlot" class="chartBox"></div>
+    </div>` : '';
 
     const allS = series(p).map(s => ({ ...s, rows: cmpScope === 'approved' ? s.rows.filter(r => r.approved) : s.rows }))
       .filter(s => s.rows.length && (cmpGroup === 'all' || s.group === cmpGroup));
     const ordered = sortSeriesByPanels(allS);
     const dates = [...new Set(ordered.flatMap(s => s.rows.map(r => r.date)))].sort((a, b) => a.localeCompare(b));
-    let lastP = '';
-    const labRows = ordered.map(s => {
-      const pHead = s.panel && s.panel.id !== lastP ? `<tr class="grpRow"><td colspan="${dates.length + 1}">${esc(s.panel.title)}</td></tr>` : '';
-      lastP = s.panel?.id || '';
-      const fbRef = ([...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')))?.reference || '';
-      return pHead + `<tr><td><b>${esc(s.name)}</b></td>${dates.map(dt => {
-        const hits = s.rows.filter(r => r.date === dt);
-        if (!hits.length) return '<td class="muted">—</td>';
-        return '<td>' + hits.map(r => {
-          const st = labStatus({ value: r.value, reference: r.reference || fbRef });
-          const out = st === 'Cao' || st === 'Thấp';
-          return `<div class="${out ? 'outside' : ''}"><b>${esc(r.value)}</b> <small>${esc(s.unit)}</small>${out ? ' · ' + st : ''}</div>`;
-        }).join('') + '</td>';
-      }).join('')}</tr>`;
+    const panels = [];
+    const pMap = new Map();
+    for (const s of ordered) {
+      const pid = s.panel?.id || 'other', ptitle = s.panel?.title || 'Khác';
+      if (!pMap.has(pid)) { const o = { id: pid, title: ptitle, items: [] }; pMap.set(pid, o); panels.push(o); }
+      pMap.get(pid).items.push(s);
+    }
+    const labRows = panels.map(g => {
+      const closed = cmpCollapsedPanels.has(g.id);
+      const pHead = `<tr class="grpRow panelToggleRow" data-a="toggleCmpPanel:${esc(g.id)}"><td colspan="${dates.length + 1}">${esc(g.title)} <span class="panelCaret">${closed ? '▸' : '▾'}</span></td></tr>`;
+      if (closed) return pHead;
+      return pHead + g.items.map(s => {
+        const fbRef = ([...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')))?.reference || '';
+        const isCharted = lab && s.key === lab.key;
+        return `<tr><td><button type="button" class="metricLink${isCharted ? ' isCharted' : ''}" data-a="pickChartKey:${encodeURIComponent(s.key)}">${esc(s.name)}</button></td>${dates.map(dt => {
+          const hits = s.rows.filter(r => r.date === dt);
+          if (!hits.length) return '<td class="muted">—</td>';
+          return '<td>' + hits.map(r => {
+            const st = labStatus({ value: r.value, reference: r.reference || fbRef });
+            const out = st === 'Cao' || st === 'Thấp';
+            return `<div class="${out ? 'outside' : ''}"><b>${esc(r.value)}</b> <small>${esc(s.unit)}</small>${out ? ' · ' + st : ''}</div>`;
+          }).join('') + '</td>';
+        }).join('')}</tr>`;
+      }).join('');
     }).join('');
 
     const labCard = `<div class="card">
-      <h2>Đối chiếu xét nghiệm theo dòng thời gian</h2>
-      <div class="chipRow">
+      <div class="cmpHeadBar">
+        <button type="button" class="plain cmpTitleBtn" data-a="toggleCmpLabs"><h2>Bảng chỉ số chi tiết</h2><span class="panelCaret">${cmpLabsCollapsed ? '▸' : '▾'}</span></button>
+      </div>
+      ${cmpLabsCollapsed ? '' : `<div class="chipRow" style="margin-top:8px">
         ${[['all', 'Tất cả'], ['blood', 'Máu'], ['urine', 'Nước tiểu'], ['other', 'Khác']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpGroup === k ? 'on' : ''}" data-a="cmpG:${k}">${t}</button>`).join('')}
-        ${[['all', 'Tất cả chỉ số'], ['approved', 'Chỉ đã duyệt']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpScope === k ? 'on' : ''}" data-a="cmpS:${k}">${t}</button>`).join('')}
+        ${[['all', 'Tất cả'], ['approved', 'Đã duyệt']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpScope === k ? 'on' : ''}" data-a="cmpS:${k}">${t}</button>`).join('')}
       </div>
       ${ordered.length ? `<div class="tableScroll"><table class="stickyCol"><thead><tr><th>Chỉ số</th>${dates.map(d => `<th>${vn(d)}</th>`).join('')}</tr></thead><tbody>${labRows}</tbody></table></div>`
-        : '<p class="muted center">Không có chỉ số xét nghiệm trong nhóm lọc này.</p>'}
+        : '<p class="muted center">Không có chỉ số trong nhóm lọc này.</p>'}`}
     </div>`;
-    return visitCard + labCard;
+    return visitCard + chartCard + labCard;
   }
 
   function activeSeries(p) {
@@ -678,35 +770,6 @@
     if (labFilter !== 'all' && !counts[labFilter]) labFilter = counts.blood ? 'blood' : counts.urine ? 'urine' : counts.other ? 'other' : 'all';
     const filtered = labFilter === 'all' ? all : all.filter(s => s.group === labFilter);
     return { all, list: sortSeriesByPanels(filtered), counts };
-  }
-
-  function renderLabsTab(p) {
-    const { all, list, counts } = activeSeries(p);
-    if (!all.length) return `<div class="card center muted">Chưa có kết quả xét nghiệm nào.</div>`;
-    if (!list[metricIdx]) metricIdx = 0;
-    const lab = list[metricIdx];
-    const filters = [['blood', 'Máu', counts.blood], ['urine', 'Nước tiểu', counts.urine], ...(counts.other ? [['other', 'Khác', counts.other]] : []), ['all', 'Tất cả', all.length]];
-    let lastP = '';
-    const metricButtons = list.map((s, i) => {
-      const st = seriesStatus(s), out = st === 'Cao' || st === 'Thấp';
-      const head = s.panel && s.panel.id !== lastP ? `<div class="panelHead">${esc(s.panel.title)}</div>` : '';
-      lastP = s.panel?.id || '';
-      return head + `<button type="button" class="metricBtn ${i === metricIdx ? 'on' : ''}" data-a="pickM:${i}"><span>${esc(s.name)}</span><b class="${out ? 'outside' : ''}">${esc(s.rows.at(-1).value)} ${esc(s.unit)}${out ? ' · ' + st : ''}</b></button>`;
-    }).join('');
-
-    const chartCard = lab ? `<div class="card">
-      <h2>${esc(lab.name)} <small class="muted">(${labGroupShort[lab.group]})</small></h2>
-      <div id="mobPlot" class="chartBox"></div>
-      <div class="tableScroll" style="margin-top:10px"><table><thead><tr><th>Ngày XN</th><th>Kết quả</th><th>Tham chiếu</th></tr></thead><tbody>
-        ${lab.rows.map(r => `<tr><td>${vn(r.date)}</td><td><b>${esc(r.value)}</b> ${esc(lab.unit)}</td><td>${esc(r.reference) || '—'}</td></tr>`).join('')}
-      </tbody></table></div>
-    </div>` : '';
-
-    return chartCard + `<div class="card">
-      <h2>Danh sách chỉ số (${all.length})</h2>
-      <div class="chipRow">${filters.map(([k, t, n]) => `<button type="button" class="chipBtn ${labFilter === k ? 'on' : ''}" data-a="labF:${k}">${t} (${n})</button>`).join('')}</div>
-      ${metricButtons}
-    </div>`;
   }
 
   function drawMobileChart(p) {
@@ -798,25 +861,36 @@
     holder.innerHTML = `<svg width="100%" height="100%">${svg}${numRows.length > 1 ? `<path d="${path}" fill="none" stroke="#087f72" stroke-width="2.4" stroke-linecap="round"/>` : ''}${pts}</svg>`;
   }
 
-  function renderHistoryTab(p, visits) {
+  function renderHistoryTab(p) {
+    const cVisits = clinicalVisits(p), lRecs = labRecords(p);
     const infoCard = `<div class="card"><h2>Thông tin hồ sơ</h2>
       ${def('Họ và tên', p.name)}${def('Ngày sinh', p.dob ? vn(p.dob) + ' (' + age(p.dob) + ' tuổi)' : '')}
       ${def('Giới tính', p.sex)}${def('Điện thoại', p.phone)}${def('Địa chỉ / Quê quán', p.address)}
       ${def('Nghề nghiệp', p.occupation)}${def('Dân tộc', p.ethnicity)}
       ${def('Dị ứng', p.allergy)}${def('Tiền sử & ghi chú', p.history)}
     </div>`;
-    const histCard = `<div class="card"><h2>Lịch sử khám (${visits.length} lần)</h2>
-      ${visits.map(v => `<button type="button" class="visitCard" data-a="openV:${v.id}">
+    const histCard = `<div class="card"><h2>Lịch sử khám${cVisits.length ? ' (' + cVisits.length + ')' : ''}</h2>
+      ${cVisits.map(v => `<button type="button" class="visitCard" data-a="openV:${v.id}">
         <div><b>${vn(v.date)} · ${esc(visitTitle(v))}</b><small>${esc(v.diagnosis || examText(v).slice(0, 80) || 'Xem chi tiết')}</small></div>
         <span class="muted">${v.labs?.length ? v.labs.length + ' XN · ' : ''}${v.photos?.length ? v.photos.length + ' ảnh' : '›'}</span>
       </button>`).join('') || '<p class="muted center">Chưa có lần khám.</p>'}
     </div>`;
-    return histCard + infoCard;
+    const labHistCard = lRecs.length ? `<div class="card"><h2>Phiếu xét nghiệm</h2>
+      ${lRecs.map(v => {
+        const dt = labRecordDate(v);
+        return `<button type="button" class="visitCard" data-a="openV:${v.id}">
+          <div><b>${vn(dt)} · ${esc(labRecordTitle(v))}</b><small>${esc(labRecordCaption(v))}</small></div>
+          <span class="muted">${v.labs?.length ? v.labs.length + ' chỉ số' : otherImages(v).length + ' ảnh'}</span>
+        </button>`;
+      }).join('')}
+    </div>` : '';
+    return histCard + labHistCard + infoCard;
   }
 
   function renderVisitDetail() {
     const p = person(), v = p?.visits?.find(x => x.id === selectedVisitId);
     if (!p || !v) { screen = 'patient'; render(); return; }
+    const labOnly = isLabOnly(v);
     const tongues = tonguePics(v), notes = notePics(v), scans = otherImages(v);
     const thumbHtml = (list, labelFn) => `<div class="photoGrid">${list.map((it, i) => {
       const id = typeof it === 'string' ? it : it.id;
@@ -824,21 +898,7 @@
       const src = photoSrc(id);
       return src ? `<button type="button" class="photoThumb" data-a="photo:${esc(id)}|${encodeURIComponent(cap)}"><img src="${src}" alt="${esc(cap)}"><span>${esc(cap)}</span></button>` : '';
     }).join('')}</div>`;
-
-    $('#app').innerHTML = `<header class="topbar">
-      <button type="button" data-a="backPatient">← Hồ sơ</button>
-      <div class="title"><h1>Khám ${vn(v.date)}</h1><small>${esc(p.name)}</small></div>
-      <button type="button" data-a="logout">Thoát</button>
-    </header>
-    <div class="page">
-      <div class="card"><h2>Nội dung khám</h2>
-        ${def('Lý do khám', v.reason)}
-        ${def('Khám triệu chứng', examText(v))}
-        ${notes.length ? `<div class="def"><small>Ảnh bệnh án giấy</small>${thumbHtml(notes, i => 'Ảnh giấy ' + (i + 1))}</div>` : ''}
-        ${def('Mạch tượng', v.pulse)}
-        ${tongues.length ? `<div class="def"><small>Ảnh lưỡi</small>${thumbHtml(tongues, i => 'Ảnh lưỡi ' + (i + 1))}</div>` : ''}
-      </div>
-      ${(v.labs?.length || scans.length) ? `<div class="card"><h2>Xét nghiệm (${v.labs?.length || 0})</h2>
+    const labCard = (v.labs?.length || scans.length) ? `<div class="card"><h2>Xét nghiệm (${v.labs?.length || 0})</h2>
         ${scans.length ? thumbHtml(scans, i => 'Phiếu XN ' + (i + 1)) : ''}
         ${v.labs?.length ? `<div class="tableScroll" style="margin-top:8px"><table><thead><tr><th>Chỉ số</th><th>Kết quả</th><th>Tham chiếu</th><th>Ngày XN</th></tr></thead><tbody>
           ${v.labs.map(l => {
@@ -846,7 +906,22 @@
             return `<tr class="${out ? 'abnRow' : ''}"><td><b>${esc(cleanLabName(l.name))}</b></td><td class="${out ? 'outside' : ''}"><b>${esc(l.value)}</b> ${esc(l.unit)}${out ? ' (' + st + ')' : ''}</td><td>${esc(l.reference) || '—'}</td><td>${vn(labDate(l, v))}</td></tr>`;
           }).join('')}
         </tbody></table></div>` : ''}
-      </div>` : ''}
+      </div>` : '';
+
+    $('#app').innerHTML = `<header class="topbar">
+      <button type="button" data-a="backPatient">← Hồ sơ</button>
+      <div class="title"><h1>${labOnly ? 'Xét nghiệm ' + vn(labRecordDate(v)) : 'Khám ' + vn(v.date)}</h1><small>${esc(p.name)}</small></div>
+      <button type="button" data-a="logout">Thoát</button>
+    </header>
+    <div class="page">
+      ${labOnly ? (labCard || '<div class="card center muted">Chưa có chỉ số xét nghiệm.</div>') : `<div class="card"><h2>Nội dung khám</h2>
+        ${def('Lý do khám', v.reason)}
+        ${def('Khám triệu chứng', examText(v))}
+        ${notes.length ? `<div class="def"><small>Ảnh bệnh án giấy</small>${thumbHtml(notes, i => 'Ảnh giấy ' + (i + 1))}</div>` : ''}
+        ${def('Mạch tượng', v.pulse)}
+        ${tongues.length ? `<div class="def"><small>Ảnh lưỡi</small>${thumbHtml(tongues, i => 'Ảnh lưỡi ' + (i + 1))}</div>` : ''}
+      </div>
+      ${labCard}
       <div class="card"><h2>Chẩn đoán & Điều trị</h2>
         ${def('Chẩn đoán', v.diagnosis)}
         ${def('Tên bài thuốc', v.formula)}
@@ -855,7 +930,7 @@
         ${def('Chế độ tập luyện', v.exercise)}
         ${def('Chế độ dinh dưỡng', v.diet)}
         ${def('Dặn dò & tái khám', v.plan)}
-      </div>
+      </div>`}
     </div>`;
   }
 
@@ -880,7 +955,7 @@
       case 'clearCache':
         await clearCachedVault(); cachedMeta = null; pendingFile = null; render(); toast('Đã xóa tệp khỏi thiết bị này'); break;
       case 'toggleSort': sortAlpha = !sortAlpha; render(); break;
-      case 'openP': selectedId = Number(arg); tab = 0; metricIdx = 0; labFilter = 'blood'; screen = 'patient'; window.scrollTo(0, 0); render(); break;
+      case 'openP': selectedId = Number(arg); tab = 0; metricIdx = 0; labFilter = 'blood'; cmpLabsCollapsed = false; cmpCollapsedPanels = new Set(); screen = 'patient'; window.scrollTo(0, 0); render(); break;
       case 'backList': screen = 'list'; window.scrollTo(0, 0); render(); break;
       case 'backPatient': screen = 'patient'; window.scrollTo(0, 0); render(); break;
       case 'tab': tab = Number(arg); window.scrollTo(0, 0); render(); break;
@@ -889,6 +964,30 @@
       case 'pickM': metricIdx = Number(arg); render(); window.scrollTo(0, 0); break;
       case 'cmpG': cmpGroup = arg; render(); break;
       case 'cmpS': cmpScope = arg; render(); break;
+      case 'toggleCmpLabs': cmpLabsCollapsed = !cmpLabsCollapsed; render(); break;
+      case 'toggleCmpPanel': if (cmpCollapsedPanels.has(arg)) cmpCollapsedPanels.delete(arg); else cmpCollapsedPanels.add(arg); render(); break;
+      case 'pickChartKey': {
+        const p = person();
+        const key = decodeURIComponent(arg || '');
+        if (p && key) {
+          const all = series(p);
+          let idx = activeSeries(p).list.findIndex(s => s.key === key);
+          if (idx < 0) {
+            const found = all.find(s => s.key === key);
+            if (found) {
+              labFilter = found.group || 'all';
+              idx = activeSeries(p).list.findIndex(s => s.key === key);
+              if (idx < 0) { labFilter = 'all'; idx = activeSeries(p).list.findIndex(s => s.key === key); }
+            }
+          }
+          if (idx >= 0) {
+            metricIdx = idx;
+            render();
+            $('#mobPlot')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+        break;
+      }
       case 'photo': {
         const [id, cap] = arg.split('|');
         openLightbox(id, decodeURIComponent(cap || ''));
@@ -898,7 +997,7 @@
     }
   });
 
-  window.addEventListener('resize', () => { if (screen === 'patient' && tab === 2 && person()) drawMobileChart(person()); });
+  window.addEventListener('resize', () => { if (screen === 'patient' && tab === 1 && person()) drawMobileChart(person()); });
 
   (async () => {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
