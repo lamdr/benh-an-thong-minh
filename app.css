@@ -242,16 +242,8 @@ tr.abnRow { background: #fffaf3; }
 .mobLabCmp { padding: 7px 0; border-top: 1px solid #edf3f3; }
 .mobLabCmp:first-of-type { border-top: 0; padding-top: 2px; }
 .mobLabTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.deltaBadge { font-size: 11px; font-weight: 700; padding: 1.5px 7px; border-radius: 999px; white-space: nowrap; }
-.delta-good { background: #e4f6ef; color: #086655; }
-.delta-warn { background: #fff1e2; color: #b14c08; }
-.delta-flat { background: #edf2f4; color: var(--muted); }
+.statusBadge { font-size: 11px; font-weight: 700; padding: 1.5px 7px; border-radius: 999px; background: #fff1e2; color: #b14c08; white-space: nowrap; }
 .rxTagTxt { font-size: 9.5px; font-weight: 700; fill: #075e53; }
-.rxLinkRow th { background: #f7fbfa !important; vertical-align: top; padding: 5px 6px; }
-.rxColBtn { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 6px; border-radius: 6px; background: #e8f6f2; border: 1px solid #c2e3da; color: #07574d; min-height: 0; font-size: 10.5px; max-width: 130px; }
-.rxColBtn b { font-weight: 700; white-space: nowrap; }
-.rxColBtn span { font-size: 10px; color: #35635d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 116px; display: block; }
-.rxColBtn.isBase { background: #f1f6f6; border-color: #d8e5e5; color: var(--muted); }
 .treatGrid2 { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
 .treatGrid2 > .card { margin-bottom: 0; }
 .treatRightStack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -265,7 +257,6 @@ tr.abnRow { background: #fffaf3; }
 .diagVal { font-size: 14px; font-weight: 640; color: var(--ink); line-height: 1.5; white-space: pre-wrap; }
 .treatAdvice { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .treatAdvice small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .3px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
-.afterRxTag { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 700; background: #e6f5f1; color: var(--teal); padding: 1.5px 7px; border-radius: 999px; margin-left: 5px; text-transform: none; letter-spacing: 0; }
 .findingGroup { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin: 8px 0 4px; }
 .findingGroup:first-of-type { margin-top: 2px; }
 .g-blood { background: #fdecea; color: #9d2d25; }
@@ -273,10 +264,6 @@ tr.abnRow { background: #fffaf3; }
 .g-other { background: #edf2f5; color: #4a6069; }
 .ovMetricBtn { background: none; border: 0; padding: 0; min-height: 0; font-size: 13.5px; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; }
 .ovMetricBtn:active { color: var(--teal); }
-.labCompareRow { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 14px; margin: 2px 0; }
-.labPrev { color: var(--muted); font-weight: 500; }
-.labArrow { color: #8aa2a8; font-size: 12.5px; }
-.okFlag { font-size: 11px; font-weight: 700; color: #086b5b; background: #e6f5f1; padding: 1px 6px; border-radius: 5px; }
 .chartHeadRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .metricSelect { flex: 1; min-width: 150px; font-size: 14px; font-weight: 700; color: var(--teal); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; background: #f6fbfa; }
 .periodRow { display: inline-flex; gap: 3px; background: #eaf2f1; padding: 3px; border-radius: 9px; }

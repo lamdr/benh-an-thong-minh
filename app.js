@@ -451,50 +451,41 @@
     const d = Number((a.val - b.val).toPrecision(10));
     return d === 0 ? 'Không đổi' : (d > 0 ? '↑ ' : '↓ ') + formatNum(Math.abs(d));
   }
-  function mobDeltaTone(base, after, refText) {
-    const stB = labStatus({ value: base.value, reference: refText });
-    const stA = labStatus({ value: after.value, reference: refText });
-    if (stA === 'Trong khoảng' && (stB === 'Cao' || stB === 'Thấp')) return 'good';
-    if ((stA === 'Cao' || stA === 'Thấp') && stB === 'Trong khoảng') return 'warn';
-    if (base.bp && after.bp && stB === 'Cao') {
-      if (after.bp.sys < base.bp.sys || after.bp.dia < base.bp.dia) return 'good';
-      if (after.bp.sys > base.bp.sys || after.bp.dia > base.bp.dia) return 'warn';
-    }
-    if (base.val != null && after.val != null) {
-      if (stB === 'Cao') return after.val < base.val ? 'good' : after.val > base.val ? 'warn' : 'flat';
-      if (stB === 'Thấp') return after.val > base.val ? 'good' : after.val < base.val ? 'warn' : 'flat';
-    }
-    return 'flat';
-  }
   function visitLinkedLabs(p, now) {
     const ascVisits = clinicalVisits(p).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
     const pos = ascVisits.findIndex(v => v.id === now.id);
     const prevDate = pos > 0 ? ascVisits[pos - 1].date : '';
-    const nextDate = pos >= 0 && pos < ascVisits.length - 1 ? ascVisits[pos + 1].date : '';
-    const curDate = now.date, isLatest = pos === ascVisits.length - 1;
-    const entries = [];
-    for (const s of series(p)) {
-      const sameRows = s.rows.filter(r => r.id === now.id);
-      const winBase = s.rows.filter(r => r.date <= curDate && (!prevDate || r.date > prevDate));
-      const priorRows = s.rows.filter(r => r.date <= curDate);
-      const afterRows = s.rows.filter(r => r.id !== now.id && r.date > curDate && (!nextDate || r.date <= nextDate));
-      const after = afterRows.at(-1) || null;
-      const base = sameRows.at(-1) || winBase.at(-1) || ((after || isLatest) ? priorRows.at(-1) || null : null);
-      if (!base && !after) continue;
+    const curDate = now.date;
+    const allSeries = series(p);
+    let entries = [];
+    for (const s of allSeries) {
+      const rows = s.rows.filter(r => r.id === now.id || (r.date <= curDate && (!prevDate || r.date > prevDate)));
+      const row = rows.at(-1) || null;
+      if (!row) continue;
       const fbRef = ([...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')))?.reference || '';
-      entries.push({ key: s.key, name: s.name, unit: s.unit, group: s.group, base, after, ref: after?.reference || base?.reference || fbRef, approved: !!(base?.approved || after?.approved) });
+      entries.push({ key: s.key, name: s.name, unit: s.unit, group: s.group, row, ref: row.reference || fbRef, approved: row.approved === true });
+    }
+    if (!entries.length) {
+      const priorDates = allSeries.flatMap(s => s.rows.filter(r => r.date <= curDate).map(r => r.date)).sort();
+      const nearestDate = priorDates.at(-1) || '';
+      if (nearestDate) {
+        for (const s of allSeries) {
+          const row = s.rows.filter(r => r.date === nearestDate).at(-1) || null;
+          if (!row) continue;
+          const fbRef = ([...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')))?.reference || '';
+          entries.push({ key: s.key, name: s.name, unit: s.unit, group: s.group, row, ref: row.reference || fbRef, approved: row.approved === true });
+        }
+      }
     }
     let chosen = entries.filter(x => x.approved);
     if (!chosen.length && !now.labs?.length && entries.length) {
       const abn = entries.filter(x => {
-        const s1 = x.base ? labStatus({ value: x.base.value, reference: x.ref }) : '';
-        const s2 = x.after ? labStatus({ value: x.after.value, reference: x.ref }) : '';
-        return s1 === 'Cao' || s1 === 'Thấp' || s2 === 'Cao' || s2 === 'Thấp';
+        const st = labStatus({ value: x.row.value, reference: x.ref });
+        return st === 'Cao' || st === 'Thấp';
       });
       chosen = abn.length ? abn : entries.slice(0, 6);
     }
-    const afterDates = chosen.map(x => x.after?.date).filter(Boolean).sort();
-    return { items: chosen, latestAfterDate: afterDates.at(-1) || '' };
+    return { items: chosen };
   }
   function renderRxSvgMarkers(rxMarkers, xDate, left, right, topY, botY) {
     if (!rxMarkers.length) return '';
@@ -502,9 +493,9 @@
     for (const m of rxMarkers) {
       const mx = xDate(m.date);
       if (!Number.isFinite(mx)) continue;
-      const showPill = mx - lastPx >= 50;
-      const px = Math.max(left + 23, Math.min(right - 18, mx));
-      out += `<g class="rxMarker" data-a="openV:${m.id}"><line x1="${mx}" y1="${showPill ? 17 : topY}" x2="${mx}" y2="${botY}" stroke="#0b8577" stroke-width="1.2" stroke-dasharray="3 3" opacity=".52"/>${showPill ? `<rect x="${px - 22}" y="2" width="44" height="15" rx="7.5" fill="#e5f5f1" stroke="#9ad0c3"/><text class="rxTagTxt" x="${px}" y="12.5" text-anchor="middle">Rx ${shortD(m.date)}</text>` : ''}</g>`;
+      const showPill = mx - lastPx >= 58;
+      const px = Math.max(left + 27, Math.min(right - 20, mx));
+      out += `<g class="rxMarker" data-a="openV:${m.id}"><line x1="${mx}" y1="${showPill ? 18 : topY}" x2="${mx}" y2="${botY}" stroke="#0b8577" stroke-width="1.2" stroke-dasharray="3 3" opacity=".52"/>${showPill ? `<rect x="${px - 27}" y="2" width="54" height="16" rx="8" fill="#e5f5f1" stroke="#9ad0c3"/><text class="rxTagTxt" x="${px}" y="13" text-anchor="middle">Đơn ${shortD(m.date)}</text>` : ''}</g>`;
       if (showPill) lastPx = px;
     }
     return out;
@@ -783,15 +774,15 @@
       </div>`;
     }
     const v = selectedOverviewVisit(p), idx = cVisits.indexOf(v);
-    const { items: linked, latestAfterDate } = visitLinkedLabs(p, v);
+    const { items: linked } = visitLinkedLabs(p, v);
     const summaryText = (v.summary || '').trim() || (v.findings || []).map(r => r.text).join('\n');
     const pickerHtml = cVisits.length > 1
       ? `<div class="mobOvPicker"><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx + 1]?.id || ''}" ${idx >= cVisits.length - 1 ? 'disabled' : ''}>‹</button><select id="mobOvSelect" class="mobOvSelect" aria-label="Chọn lần khám">${cVisits.map((it, i) => `<option value="${it.id}" ${it.id === v.id ? 'selected' : ''}>Khám ${vn(it.date)}${i === 0 ? ' · Mới nhất' : ''}</option>`).join('')}</select><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx - 1]?.id || ''}" ${idx <= 0 ? 'disabled' : ''}>›</button></div>`
       : `<h2>Khám ngày ${vn(v.date)}</h2>`;
     const grouped = ['blood', 'urine', 'other'].map(g => {
       const items = linked.filter(it => it.group === g).slice().sort((a, b) => {
-        const sa = labStatus({ value: (a.after || a.base).value, reference: a.ref });
-        const sb = labStatus({ value: (b.after || b.base).value, reference: b.ref });
+        const sa = labStatus({ value: a.row.value, reference: a.ref });
+        const sb = labStatus({ value: b.row.value, reference: b.ref });
         const oa = sa === 'Cao' || sa === 'Thấp' ? 0 : 1;
         const ob = sb === 'Cao' || sb === 'Thấp' ? 0 : 1;
         return oa - ob;
@@ -800,23 +791,17 @@
     }).filter(x => x.items.length);
     const labItemsHtml = grouped.map(({ group: g, title, items }) => `${grouped.length > 1 ? `<div class="findingGroup g-${g}">${title}</div>` : ''}${items.map(it => {
       const nameBtn = `<button type="button" class="ovMetricBtn" data-a="jumpMetric:${encodeURIComponent(it.key)}">${esc(cleanLabName(it.name))}</button>`;
-      if (it.base && it.after) {
-        const dTxt = mobDeltaText(it.after, it.base), tone = mobDeltaTone(it.base, it.after, it.ref);
-        const stB = labStatus({ value: it.base.value, reference: it.ref });
-        const stA = labStatus({ value: it.after.value, reference: it.ref });
-        const outB = stB === 'Cao' || stB === 'Thấp', outA = stA === 'Cao' || stA === 'Thấp';
-        return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${dTxt ? `<span class="deltaBadge delta-${tone}">${esc(dTxt)}</span>` : ''}</div><div class="labCompareRow"><span class="labPrev">${esc(it.base.value)}</span><span class="labArrow">→</span><b class="${outA ? 'outside' : ''}">${esc(it.after.value)} ${esc(it.unit)}</b>${outA ? ` <small class="outside">${stA}</small>` : (stA === 'Trong khoảng' && outB ? '<span class="okFlag">Đạt</span>' : '')}</div><small class="muted">${vn(it.base.date)} → ${vn(it.after.date)}${it.ref ? ' · TC ' + esc(it.ref) : ''}</small></div>`;
-      }
-      const r = it.base || it.after;
+      const r = it.row;
       const st = labStatus({ value: r.value, reference: r.reference || it.ref }), out = st === 'Cao' || st === 'Thấp';
-      const dtNote = r.date && r.date !== v.date ? ` · XN ${vn(r.date)}` : '';
-      return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${out ? `<span class="deltaBadge delta-warn">${st}</span>` : ''}</div><div class="labCompareRow"><b class="${out ? 'outside' : ''}">${esc(r.value)} ${esc(it.unit)}</b></div>${it.ref || dtNote ? `<small class="muted">${it.ref ? 'TC ' + esc(it.ref) : ''}${dtNote}</small>` : ''}</div>`;
+      const dtNote = r.date && r.date !== v.date ? `XN ${vn(r.date)}` : '';
+      const meta = [it.ref ? 'TC ' + it.ref : '', dtNote].filter(Boolean).join(' · ');
+      return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${out ? `<span class="statusBadge">${st}</span>` : ''}</div><div style="margin:2px 0"><b class="${out ? 'outside' : ''}">${esc(r.value)} ${esc(it.unit)}</b></div>${meta ? `<small class="muted">${esc(meta)}</small>` : ''}</div>`;
     }).join('')}`).join('');
     return `<div class="card">
       ${pickerHtml}
       ${def('Lý do khám', v.reason)}
       ${def('Tóm tắt bệnh án', summaryText)}
-      ${linked.length ? `<div class="def"><small>Cận lâm sàng${latestAfterDate ? `<span class="afterRxTag">Sau đơn → ${shortD(latestAfterDate)}</span>` : ''}</small>${labItemsHtml}</div>` : ''}
+      ${linked.length ? `<div class="def"><small>Cận lâm sàng</small>${labItemsHtml}</div>` : ''}
       <button type="button" class="small" data-a="openV:${v.id}">Xem đầy đủ lần khám →</button>
     </div>${hasCare(v) ? renderCareCards(v) : ''}`;
   }
@@ -929,17 +914,7 @@
         ${[['all', 'Tất cả'], ['blood', 'Máu'], ['urine', 'Nước tiểu'], ['other', 'Khác']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpGroup === k ? 'on' : ''}" data-a="cmpG:${k}">${t}</button>`).join('')}
         ${[['all', 'Tất cả'], ['approved', 'Đã duyệt']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpScope === k ? 'on' : ''}" data-a="cmpS:${k}">${t}</button>`).join('')}
       </div>
-      ${ordered.length ? `<div class="tableScroll"><table class="stickyCol"><thead><tr><th>Chỉ số</th>${dates.map(d => `<th>${vn(d)}</th>`).join('')}</tr>${(() => {
-        const rxs = rxMarkersForPatient(p);
-        if (!rxs.length) return '';
-        return `<tr class="rxLinkRow"><th>Đơn thuốc</th>${dates.map(dt => {
-          const prior = rxs.filter(v => v.date < dt).at(-1);
-          if (prior) return `<th><button type="button" class="rxColBtn" data-a="openV:${prior.id}"><b>Sau đơn ${shortD(prior.date)}</b>${prior.formula ? `<span>${esc(prior.formula)}</span>` : ''}</button></th>`;
-          const same = rxs.find(v => v.date === dt);
-          if (same) return `<th><button type="button" class="rxColBtn isBase" data-a="openV:${same.id}"><b>Nền ${shortD(same.date)}</b></button></th>`;
-          return '<th class="muted">—</th>';
-        }).join('')}</tr>`;
-      })()}</thead><tbody>${labRows}</tbody></table></div>`
+      ${ordered.length ? `<div class="tableScroll"><table class="stickyCol"><thead><tr><th>Chỉ số</th>${dates.map(d => `<th>${vn(d)}</th>`).join('')}</tr></thead><tbody>${labRows}</tbody></table></div>`
         : '<p class="muted center">Không có chỉ số trong nhóm lọc này.</p>'}`}
     </div>`;
     return visitCard + chartCard + labCard;
@@ -988,9 +963,9 @@
       const maxSys = br?.maxSys ?? 140, maxDia = br?.maxDia ?? 90;
       const allV = [...bpRows.flatMap(r => [r.bp.sys, r.bp.dia]), maxDia, maxSys];
       const step = 20, lo = Math.max(30, Math.floor((Math.min(...allV) - 10) / step) * step), hi = Math.ceil((Math.max(...allV) + 12) / step) * step;
-      const left = 36, right = w - 18, topY = 26, botY = h - 30;
+      const left = 36, right = w - 18, topY = 32, botY = h - 30;
       const y = v => botY - (botY - topY) * (v - lo) / (hi - lo);
-      const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 12 + (dayNum(d) - minT) * (right - left - 24) / (maxT - minT);
+      const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 24 + (dayNum(d) - minT) * Math.max(1, right - left - 48) / (maxT - minT);
       const refYs = [y(maxSys), y(maxDia)];
       let svg = '';
       for (let v = lo; v <= hi; v += step) {
@@ -1026,9 +1001,9 @@
     if (min === max) { lo -= step * 2; hi += step * 2; }
     const lbl = v => formatNum(Number(v.toPrecision(6)));
     const left = 16 + Math.max(lbl(lo).length, lbl(hi).length, bounds?.max != null ? lbl(bounds.max).length : 0, bounds?.min != null ? lbl(bounds.min).length : 0) * 7;
-    const right = w - 20, topY = 26, botY = h - 30;
+    const right = w - 20, topY = 32, botY = h - 30;
     const y = v => botY - (botY - topY) * (v - lo) / (hi - lo);
-    const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 12 + (dayNum(d) - minT) * (right - left - 24) / (maxT - minT);
+    const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 24 + (dayNum(d) - minT) * Math.max(1, right - left - 48) / (maxT - minT);
     const yMax = bounds?.max != null ? y(bounds.max) : null, yMin = bounds?.min != null ? y(bounds.min) : null;
     const refYs = [yMax, yMin].filter(v => v != null);
     let svg = '';
