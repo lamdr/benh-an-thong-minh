@@ -487,6 +487,21 @@
     }
     return { items: chosen };
   }
+  function rxDaysText(rxUse) {
+    const raw = String(rxUse || '').trim();
+    if (!raw) return '';
+    const cleaned = raw
+      .replace(/(?:mỗi\s+|\d+\s+)?ngày\s+\d+\s*(?:-\s*\d+\s*)?(?:thang|lần|viên|gói)\b/gi, '')
+      .replace(/\b\d+\s*(?:-\s*\d+\s*)?(?:thang|lần|viên|gói)\s*\/\s*ngày\b/gi, '')
+      .replace(/(?:nghỉ|sau|cách|hẹn|tái\s+khám(?:\s+sau)?)\s+\d+\s*(?:-\s*\d+\s*)?ngày\b/gi, '');
+    const dayMatch = cleaned.match(/(\d+)\s*ngày\b/i);
+    if (dayMatch && Number(dayMatch[1]) > 0) return dayMatch[1] + ' ngày';
+    const thangMatch = cleaned.match(/(\d+)\s*thang\b/i);
+    if (thangMatch && Number(thangMatch[1]) > 0) return thangMatch[1] + ' ngày';
+    const mul = raw.match(/[×x*]\s*(\d+)\b/i);
+    if (mul && Number(mul[1]) > 0) return mul[1] + ' ngày';
+    return '';
+  }
   function renderRxSvgMarkers(rxMarkers, xDate, left, right, topY, botY) {
     if (!rxMarkers.length) return '';
     let out = '', lastPx = -999;
@@ -495,7 +510,9 @@
       if (!Number.isFinite(mx)) continue;
       const showPill = mx - lastPx >= 58;
       const px = Math.max(left + 27, Math.min(right - 20, mx));
-      out += `<g class="rxMarker" data-a="openV:${m.id}"><line x1="${mx}" y1="${showPill ? 18 : topY}" x2="${mx}" y2="${botY}" stroke="#0b8577" stroke-width="1.2" stroke-dasharray="3 3" opacity=".52"/>${showPill ? `<rect x="${px - 27}" y="2" width="54" height="16" rx="8" fill="#e5f5f1" stroke="#9ad0c3"/><text class="rxTagTxt" x="${px}" y="13" text-anchor="middle">Đơn ${shortD(m.date)}</text>` : ''}</g>`;
+      const days = rxDaysText(m.rxUse);
+      const tip = [m.formula?.trim(), days].filter(Boolean).map(esc).join(' · ') || `Đơn ${vn(m.date)}`;
+      out += `<g class="rxMarker" data-a="openV:${m.id}"><title>${tip}</title><line x1="${mx}" y1="${showPill ? 18 : topY}" x2="${mx}" y2="${botY}" stroke="#0b8577" stroke-width="1.2" stroke-dasharray="3 3" opacity=".52"/>${showPill ? `<rect x="${px - 27}" y="2" width="54" height="16" rx="8" fill="#e5f5f1" stroke="#9ad0c3"/><text class="rxTagTxt" x="${px}" y="13" text-anchor="middle">Đơn ${shortD(m.date)}</text>` : ''}</g>`;
       if (showPill) lastPx = px;
     }
     return out;
