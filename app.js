@@ -761,20 +761,23 @@
       const latestApproved = [];
       for (const s of series(p)) {
         const r = [...s.rows].reverse().find(x => x.approved);
-        if (r) latestApproved.push({ name: s.name, value: r.value, unit: s.unit, reference: r.reference || '', group: s.group });
+        if (r) latestApproved.push({ name: s.name, value: r.value, unit: s.unit, reference: r.reference || '', date: r.date, group: s.group });
       }
       if (!latestApproved.length && !series(p).length) return `<div class="card center muted">Chưa có lần khám nào.</div>`;
+      const primaryDate = latestApproved.map(l => l.date).filter(validDate).sort().at(-1) || '';
       return `<div class="card">
-        <h2>Cận lâm sàng</h2>
+        <h2>Cận lâm sàng${primaryDate ? ' · ' + vn(primaryDate) : ''}</h2>
         ${latestApproved.length ? latestApproved.map(l => {
           const st = labStatus(l), out = st === 'Cao' || st === 'Thấp';
-          return `<div style="margin:5px 0"><b>${esc(l.name)}:</b> <span class="${out ? 'outside' : ''}">${esc(l.value)} ${esc(l.unit)}${out ? ' (' + st + ')' : ''}</span>${l.reference ? ` <span class="muted">[${esc(l.reference)}]</span>` : ''}</div>`;
+          const dtNote = l.date && primaryDate && l.date !== primaryDate ? ` · XN ${vn(l.date)}` : '';
+          return `<div style="margin:5px 0"><b>${esc(l.name)}:</b> <span class="${out ? 'outside' : ''}">${esc(l.value)} ${esc(l.unit)}${out ? ' (' + st + ')' : ''}</span>${l.reference || dtNote ? ` <span class="muted">[${esc(l.reference || '')}${dtNote}]</span>` : ''}</div>`;
         }).join('') : '<p class="muted">Chưa có chỉ số đã duyệt.</p>'}
         <button type="button" class="small" style="margin-top:8px" data-a="tab:1">Theo dõi →</button>
       </div>`;
     }
     const v = selectedOverviewVisit(p), idx = cVisits.indexOf(v);
     const { items: linked } = visitLinkedLabs(p, v);
+    const primaryLabDate = linked.map(it => it.row.date).filter(validDate).sort().at(-1) || '';
     const summaryText = (v.summary || '').trim() || (v.findings || []).map(r => r.text).join('\n');
     const pickerHtml = cVisits.length > 1
       ? `<div class="mobOvPicker"><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx + 1]?.id || ''}" ${idx >= cVisits.length - 1 ? 'disabled' : ''}>‹</button><select id="mobOvSelect" class="mobOvSelect" aria-label="Chọn lần khám">${cVisits.map((it, i) => `<option value="${it.id}" ${it.id === v.id ? 'selected' : ''}>Khám ${vn(it.date)}${i === 0 ? ' · Mới nhất' : ''}</option>`).join('')}</select><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx - 1]?.id || ''}" ${idx <= 0 ? 'disabled' : ''}>›</button></div>`
@@ -793,7 +796,7 @@
       const nameBtn = `<button type="button" class="ovMetricBtn" data-a="jumpMetric:${encodeURIComponent(it.key)}">${esc(cleanLabName(it.name))}</button>`;
       const r = it.row;
       const st = labStatus({ value: r.value, reference: r.reference || it.ref }), out = st === 'Cao' || st === 'Thấp';
-      const dtNote = r.date && r.date !== v.date ? `XN ${vn(r.date)}` : '';
+      const dtNote = r.date && primaryLabDate && r.date !== primaryLabDate ? `XN ${vn(r.date)}` : '';
       const meta = [it.ref ? 'TC ' + it.ref : '', dtNote].filter(Boolean).join(' · ');
       return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${out ? `<span class="statusBadge">${st}</span>` : ''}</div><div style="margin:2px 0"><b class="${out ? 'outside' : ''}">${esc(r.value)} ${esc(it.unit)}</b></div>${meta ? `<small class="muted">${esc(meta)}</small>` : ''}</div>`;
     }).join('')}`).join('');
@@ -801,11 +804,18 @@
       ${pickerHtml}
       ${def('Lý do khám', v.reason)}
       ${def('Tóm tắt bệnh án', summaryText)}
-      ${linked.length ? `<div class="def"><small>Cận lâm sàng</small>${labItemsHtml}</div>` : ''}
+      ${linked.length ? `<div class="def"><small>Cận lâm sàng${primaryLabDate ? ' · ' + vn(primaryLabDate) : ''}</small>${labItemsHtml}</div>` : ''}
       <button type="button" class="small" data-a="openV:${v.id}">Xem đầy đủ lần khám →</button>
     </div>${hasCare(v) ? renderCareCards(v) : ''}`;
   }
 
+  function parseHerbDose(text) {
+    const m = String(text || '').trim().match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/);
+    if (!m) return null;
+    const num = Number(m[1].replace(',', '.'));
+    if (!Number.isFinite(num)) return null;
+    return { num, unit: fold(m[2] || '').replace(/\s+/g, '') };
+  }
   function renderCompareRx(v, prev) {
     if (!hasRx(v)) return '<span class="muted">—</span>';
     const prevHerbs = prev?.herbs?.length ? new Map(prev.herbs.filter(h => h.name?.trim()).map(h => [fold(h.name), h])) : null;
@@ -815,7 +825,19 @@
     const hHtml = curHerbs.length ? `<div class="cmpHerbList">${curHerbs.map(h => {
       const key = fold(h.name), old = prevHerbs?.get(key);
       if (prevHerbs && !old) return `<span class="cmpHerb herbAdd">+ ${esc(h.name)}${h.dose ? ' <b>' + esc(h.dose) + '</b>' : ''}</span>`;
-      if (old && fold(old.dose || '') !== fold(h.dose || '')) return `<span class="cmpHerb herbMod">${esc(h.name)} <b>${esc(h.dose || '—')}</b> <small>(${esc(old.dose || '—')}→)</small></span>`;
+      if (old) {
+        const dOld = parseHerbDose(old.dose), dCur = parseHerbDose(h.dose);
+        if (dOld && dCur && (!dOld.unit || !dCur.unit || dOld.unit === dCur.unit)) {
+          if (dCur.num !== dOld.num) {
+            const arrow = dCur.num > dOld.num ? '↑' : '↓';
+            return `<span class="cmpHerb herbMod" title="Đổi liều (lần trước: ${esc(old.dose || 'chưa ghi')})">${esc(h.name)} <b>${esc(h.dose || '—')}</b> <small>(${arrow})</small></span>`;
+          }
+          return `<span class="cmpHerb">${esc(h.name)}${h.dose ? ' <b>' + esc(h.dose) + '</b>' : ''}</span>`;
+        }
+        if (fold(old.dose || '') !== fold(h.dose || '')) {
+          return `<span class="cmpHerb herbMod" title="Đổi liều (lần trước: ${esc(old.dose || 'chưa ghi')})">${esc(h.name)} <b>${esc(h.dose || '—')}</b> <small>(${esc(old.dose || '—')}→)</small></span>`;
+        }
+      }
       return `<span class="cmpHerb">${esc(h.name)}${h.dose ? ' <b>' + esc(h.dose) + '</b>' : ''}</span>`;
     }).join('')}</div>` : '';
     const removed = prevHerbs && curHerbs.length ? [...prevHerbs.values()].filter(h => !curKeys.has(fold(h.name))) : [];
