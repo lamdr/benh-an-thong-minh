@@ -381,15 +381,140 @@
   const tonguePics = v => v.tongues || [];
   const notePics = v => v.notePhotos || [];
   const otherImages = v => (v.photos || []).filter(id => !tonguePics(v).some(t => t.id === id) && !notePics(v).includes(id));
-  const visitTitle = v => v.reason || v.diagnosis || (v.labs?.length && !examText(v) ? 'Xét nghiệm' : 'Khám bệnh');
+  const visitTitle = v => v.reason || v.diagnosisModern || v.diagnosis || (v.labs?.length && !examText(v) ? 'Xét nghiệm' : 'Khám bệnh');
   const hasRx = v => v.formula || v.rxUse || v.herbs?.length;
-  const hasCare = v => hasRx(v) || v.diagnosis || v.exercise || v.diet || v.plan;
+  const hasCare = v => hasRx(v) || v.diagnosisModern || v.diagnosis || v.method || v.acupuncture || v.exercise || v.diet || v.plan;
+  function splitDiagnosisAndMethod(v) {
+    let modern = (v?.diagnosisModern || '').trim();
+    let yhct = (v?.diagnosis || '').trim();
+    let method = (v?.method || '').trim();
+    if ((!modern || !method) && yhct) {
+      const lines = yhct.split('\n');
+      const mLines = [], yLines = [], pLines = [];
+      let hasTag = false;
+      for (const ln of lines) {
+        if (/^\s*YHHĐ\s*[:.-]/i.test(ln)) { mLines.push(ln.replace(/^\s*YHHĐ\s*[:.-]\s*/i, '').trim()); hasTag = true; }
+        else if (/^\s*Pháp\s*(?:điều\s*)?trị\s*[:.-]/i.test(ln)) { pLines.push(ln.replace(/^\s*Pháp\s*(?:điều\s*)?trị\s*[:.-]\s*/i, '').trim()); hasTag = true; }
+        else if (/^\s*YHCT\s*[:.-]/i.test(ln)) { yLines.push(ln.replace(/^\s*YHCT\s*[:.-]\s*/i, '').trim()); hasTag = true; }
+        else yLines.push(ln);
+      }
+      if (hasTag) {
+        if (!modern && mLines.length) modern = mLines.join('\n');
+        if (!method && pLines.length) method = pLines.join('\n');
+        yhct = yLines.map(s => s.trim()).filter(Boolean).join('\n');
+      }
+    }
+    return { modern, yhct, method };
+  }
+  function renderHerbGrid2(v) {
+    const herbs = (v?.herbs || []).filter(h => h.name?.trim() || h.dose?.trim());
+    if (!herbs.length) return '';
+    return `<div class="herbGrid2">${herbs.map(h => `<div class="herbItem"><span>${esc(h.name)}</span><b>${esc(h.dose)}</b></div>`).join('')}</div>`;
+  }
+  function renderCareCards(v) {
+    const { modern, yhct, method } = splitDiagnosisAndMethod(v);
+    const advice = [v.diet ? 'Ăn uống: ' + v.diet.trim() : '', v.exercise ? 'Vận động: ' + v.exercise.trim() : '', (v.plan || '').trim()].filter(Boolean).join('\n');
+    const diagCard = `<div class="card">
+      <h2>Chẩn đoán &amp; Pháp trị</h2>
+      ${modern ? `<div class="def"><div class="treatDiagLabel"><span class="diagTag modern">YHHĐ</span>Chẩn đoán Y học hiện đại</div><div class="diagVal">${esc(modern)}</div></div>` : ''}
+      ${yhct ? `<div class="def"><div class="treatDiagLabel"><span class="diagTag yhct">YHCT</span>Chẩn đoán Y học cổ truyền</div><div class="diagVal">${esc(yhct)}</div></div>` : ''}
+      ${!modern && !yhct ? '<p class="muted">Chưa ghi chẩn đoán.</p>' : ''}
+      ${method ? `<div class="methodHighlight"><small>PHÁP TRỊ</small><div>${esc(method)}</div></div>` : ''}
+      ${advice ? `<div class="treatAdvice"><small>Dặn dò &amp; theo dõi</small><div class="val" style="white-space:pre-wrap;font-size:13.5px">${esc(advice)}</div></div>` : ''}
+    </div>`;
+    const rxCard = hasRx(v) ? `<div class="card">
+      <h2>Bài thuốc</h2>
+      ${v.formula ? `<div class="rxFormulaName">${esc(v.formula)}</div>` : ''}
+      ${v.herbs?.length ? renderHerbGrid2(v) : ''}
+      ${v.rxUse ? `<div class="def" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);margin-bottom:0"><small>Cách dùng &amp; số thang</small><div class="val">${esc(v.rxUse)}</div></div>` : ''}
+    </div>` : '';
+    const acuCard = v.acupuncture?.trim() ? `<div class="card"><h2>Châm cứu &amp; Thủ thuật</h2><div class="val" style="white-space:pre-wrap">${esc(v.acupuncture)}</div></div>` : '';
+    if (!rxCard && !acuCard) return diagCard;
+    return `<div class="treatGrid2">${diagCard}<div class="treatRightStack">${rxCard}${acuCard}</div></div>`;
+  }
+  const dayNum = d => Math.round(Date.parse(d + 'T12:00:00Z') / 86400000);
+  const shiftIsoDays = (d, days) => new Date(Date.parse(d + 'T12:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+  const rxMarkersForPatient = p => clinicalVisits(p).filter(v => hasRx(v) && validDate(v.date)).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  function selectedOverviewVisit(p) {
+    const vs = clinicalVisits(p);
+    if (!vs.length) return null;
+    return vs.find(v => v.id === overviewVisitId) || vs[0];
+  }
+  function mobDeltaText(a, b) {
+    if (a?.bp && b?.bp) {
+      const ds = a.bp.sys - b.bp.sys, dd = a.bp.dia - b.bp.dia;
+      if (ds === 0 && dd === 0) return 'Không đổi';
+      const fmt = d => d === 0 ? '0' : (d > 0 ? '↑' : '↓') + Math.abs(d);
+      return `${fmt(ds)} / ${fmt(dd)}`;
+    }
+    if (a?.val == null || b?.val == null) return '';
+    const d = Number((a.val - b.val).toPrecision(10));
+    return d === 0 ? 'Không đổi' : (d > 0 ? '↑ ' : '↓ ') + formatNum(Math.abs(d));
+  }
+  function mobDeltaTone(base, after, refText) {
+    const stB = labStatus({ value: base.value, reference: refText });
+    const stA = labStatus({ value: after.value, reference: refText });
+    if (stA === 'Trong khoảng' && (stB === 'Cao' || stB === 'Thấp')) return 'good';
+    if ((stA === 'Cao' || stA === 'Thấp') && stB === 'Trong khoảng') return 'warn';
+    if (base.bp && after.bp && stB === 'Cao') {
+      if (after.bp.sys < base.bp.sys || after.bp.dia < base.bp.dia) return 'good';
+      if (after.bp.sys > base.bp.sys || after.bp.dia > base.bp.dia) return 'warn';
+    }
+    if (base.val != null && after.val != null) {
+      if (stB === 'Cao') return after.val < base.val ? 'good' : after.val > base.val ? 'warn' : 'flat';
+      if (stB === 'Thấp') return after.val > base.val ? 'good' : after.val < base.val ? 'warn' : 'flat';
+    }
+    return 'flat';
+  }
+  function visitLinkedLabs(p, now) {
+    const ascVisits = clinicalVisits(p).slice().sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+    const pos = ascVisits.findIndex(v => v.id === now.id);
+    const prevDate = pos > 0 ? ascVisits[pos - 1].date : '';
+    const nextDate = pos >= 0 && pos < ascVisits.length - 1 ? ascVisits[pos + 1].date : '';
+    const curDate = now.date, isLatest = pos === ascVisits.length - 1;
+    const entries = [];
+    for (const s of series(p)) {
+      const sameRows = s.rows.filter(r => r.id === now.id);
+      const winBase = s.rows.filter(r => r.date <= curDate && (!prevDate || r.date > prevDate));
+      const priorRows = s.rows.filter(r => r.date <= curDate);
+      const afterRows = s.rows.filter(r => r.id !== now.id && r.date > curDate && (!nextDate || r.date <= nextDate));
+      const after = afterRows.at(-1) || null;
+      const base = sameRows.at(-1) || winBase.at(-1) || ((after || isLatest) ? priorRows.at(-1) || null : null);
+      if (!base && !after) continue;
+      const fbRef = ([...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')))?.reference || '';
+      entries.push({ key: s.key, name: s.name, unit: s.unit, group: s.group, base, after, ref: after?.reference || base?.reference || fbRef, approved: !!(base?.approved || after?.approved) });
+    }
+    let chosen = entries.filter(x => x.approved);
+    if (!chosen.length && !now.labs?.length && entries.length) {
+      const abn = entries.filter(x => {
+        const s1 = x.base ? labStatus({ value: x.base.value, reference: x.ref }) : '';
+        const s2 = x.after ? labStatus({ value: x.after.value, reference: x.ref }) : '';
+        return s1 === 'Cao' || s1 === 'Thấp' || s2 === 'Cao' || s2 === 'Thấp';
+      });
+      chosen = abn.length ? abn : entries.slice(0, 6);
+    }
+    const afterDates = chosen.map(x => x.after?.date).filter(Boolean).sort();
+    return { items: chosen, latestAfterDate: afterDates.at(-1) || '' };
+  }
+  function renderRxSvgMarkers(rxMarkers, xDate, left, right, topY, botY) {
+    if (!rxMarkers.length) return '';
+    let out = '', lastPx = -999;
+    for (const m of rxMarkers) {
+      const mx = xDate(m.date);
+      if (!Number.isFinite(mx)) continue;
+      const showPill = mx - lastPx >= 50;
+      const px = Math.max(left + 23, Math.min(right - 18, mx));
+      out += `<g class="rxMarker" data-a="openV:${m.id}"><line x1="${mx}" y1="${showPill ? 17 : topY}" x2="${mx}" y2="${botY}" stroke="#0b8577" stroke-width="1.2" stroke-dasharray="3 3" opacity=".52"/>${showPill ? `<rect x="${px - 22}" y="2" width="44" height="15" rx="7.5" fill="#e5f5f1" stroke="#9ad0c3"/><text class="rxTagTxt" x="${px}" y="12.5" text-anchor="middle">Rx ${shortD(m.date)}</text>` : ''}</g>`;
+      if (showPill) lastPx = px;
+    }
+    return out;
+  }
   function isLabOnly(v) {
     if (!v) return false;
     if (v.recordType === 'lab') return true;
     const hasLabData = (v.labs?.length || 0) > 0 || otherImages(v).length > 0;
     if (!hasLabData) return false;
-    return !v.reason?.trim() && !examText(v).trim() && !v.pulse?.trim() && !tonguePics(v).length && !notePics(v).length && !hasCare(v) && !(v.findings?.length);
+    return !v.reason?.trim() && !v.summary?.trim() && !examText(v).trim() && !v.pulse?.trim() && !tonguePics(v).length && !notePics(v).length && !hasCare(v) && !(v.findings?.length);
   }
   const clinicalVisits = p => (p?.visits || []).filter(v => !isLabOnly(v));
   const labRecordDate = v => {
@@ -421,10 +546,12 @@
   let query = '';
   let sortAlpha = false;
   let selectedId = null;
+  let overviewVisitId = null;
   let selectedVisitId = null;
   let tab = 0; // 0: Tổng quan, 1: Theo dõi, 2: Lịch sử
   let labFilter = 'blood';
   let metricIdx = 0;
+  let chartPeriod = 0;
   let cmpScope = 'all';
   let cmpGroup = 'all';
   let cmpLabsCollapsed = false;
@@ -655,28 +782,43 @@
         <button type="button" class="small" style="margin-top:8px" data-a="tab:1">Theo dõi →</button>
       </div>`;
     }
-    const v = cVisits[0];
-    const subj = (v.findings || []).filter(r => r.field === 'subjective').map(r => r.text).join('\n');
-    const obj = (v.findings || []).filter(r => r.field === 'objective').map(r => r.text).join('\n');
-    const approved = (v.labs || []).filter(l => l.approved === true);
-    const rxHtml = hasRx(v) ? `<div class="card"><h2>Bài thuốc & Điều trị</h2>
-      ${def('Tên bài thuốc', v.formula)}
-      ${v.herbs?.length ? `<div class="def"><small>Thành phần</small><div class="val">${v.herbs.map(h => esc(h.name) + ' <b>' + esc(h.dose) + '</b>').join(' · ')}</div></div>` : ''}
-      ${def('Cách dùng & số thang', v.rxUse)}
-      ${def('Tập luyện', v.exercise)}${def('Dinh dưỡng', v.diet)}${def('Dặn dò & tái khám', v.plan)}
-    </div>` : '';
+    const v = selectedOverviewVisit(p), idx = cVisits.indexOf(v);
+    const { items: linked, latestAfterDate } = visitLinkedLabs(p, v);
+    const summaryText = (v.summary || '').trim() || (v.findings || []).map(r => r.text).join('\n');
+    const pickerHtml = cVisits.length > 1
+      ? `<div class="mobOvPicker"><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx + 1]?.id || ''}" ${idx >= cVisits.length - 1 ? 'disabled' : ''}>‹</button><select id="mobOvSelect" class="mobOvSelect" aria-label="Chọn lần khám">${cVisits.map((it, i) => `<option value="${it.id}" ${it.id === v.id ? 'selected' : ''}>Khám ${vn(it.date)}${i === 0 ? ' · Mới nhất' : ''}</option>`).join('')}</select><button type="button" class="plain mobOvStep" data-a="ovVisit:${cVisits[idx - 1]?.id || ''}" ${idx <= 0 ? 'disabled' : ''}>›</button></div>`
+      : `<h2>Khám ngày ${vn(v.date)}</h2>`;
+    const grouped = ['blood', 'urine', 'other'].map(g => {
+      const items = linked.filter(it => it.group === g).slice().sort((a, b) => {
+        const sa = labStatus({ value: (a.after || a.base).value, reference: a.ref });
+        const sb = labStatus({ value: (b.after || b.base).value, reference: b.ref });
+        const oa = sa === 'Cao' || sa === 'Thấp' ? 0 : 1;
+        const ob = sb === 'Cao' || sb === 'Thấp' ? 0 : 1;
+        return oa - ob;
+      });
+      return { group: g, title: labGroupNames[g], items };
+    }).filter(x => x.items.length);
+    const labItemsHtml = grouped.map(({ group: g, title, items }) => `${grouped.length > 1 ? `<div class="findingGroup g-${g}">${title}</div>` : ''}${items.map(it => {
+      const nameBtn = `<button type="button" class="ovMetricBtn" data-a="jumpMetric:${encodeURIComponent(it.key)}">${esc(cleanLabName(it.name))}</button>`;
+      if (it.base && it.after) {
+        const dTxt = mobDeltaText(it.after, it.base), tone = mobDeltaTone(it.base, it.after, it.ref);
+        const stB = labStatus({ value: it.base.value, reference: it.ref });
+        const stA = labStatus({ value: it.after.value, reference: it.ref });
+        const outB = stB === 'Cao' || stB === 'Thấp', outA = stA === 'Cao' || stA === 'Thấp';
+        return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${dTxt ? `<span class="deltaBadge delta-${tone}">${esc(dTxt)}</span>` : ''}</div><div class="labCompareRow"><span class="labPrev">${esc(it.base.value)}</span><span class="labArrow">→</span><b class="${outA ? 'outside' : ''}">${esc(it.after.value)} ${esc(it.unit)}</b>${outA ? ` <small class="outside">${stA}</small>` : (stA === 'Trong khoảng' && outB ? '<span class="okFlag">Đạt</span>' : '')}</div><small class="muted">${vn(it.base.date)} → ${vn(it.after.date)}${it.ref ? ' · TC ' + esc(it.ref) : ''}</small></div>`;
+      }
+      const r = it.base || it.after;
+      const st = labStatus({ value: r.value, reference: r.reference || it.ref }), out = st === 'Cao' || st === 'Thấp';
+      const dtNote = r.date && r.date !== v.date ? ` · XN ${vn(r.date)}` : '';
+      return `<div class="mobLabCmp"><div class="mobLabTop">${nameBtn}${out ? `<span class="deltaBadge delta-warn">${st}</span>` : ''}</div><div class="labCompareRow"><b class="${out ? 'outside' : ''}">${esc(r.value)} ${esc(it.unit)}</b></div>${it.ref || dtNote ? `<small class="muted">${it.ref ? 'TC ' + esc(it.ref) : ''}${dtNote}</small>` : ''}</div>`;
+    }).join('')}`).join('');
     return `<div class="card">
-      <h2>Lần khám gần nhất · ${vn(v.date)}</h2>
+      ${pickerHtml}
       ${def('Lý do khám', v.reason)}
-      ${def('Chẩn đoán', v.diagnosis)}
-      ${def('Cơ năng đã duyệt', subj)}
-      ${def('Thực thể đã duyệt', obj)}
-      ${approved.length ? `<div class="def"><small>Cận lâm sàng đã duyệt</small>${approved.map(l => {
-        const st = labStatus(l), out = st === 'Cao' || st === 'Thấp';
-        return `<div style="margin:4px 0"><b>${esc(cleanLabName(l.name))}:</b> <span class="${out ? 'outside' : ''}">${esc(l.value)} ${esc(l.unit)}${out ? ' (' + st + ')' : ''}</span>${l.reference ? ` <span class="muted">[${esc(l.reference)}]</span>` : ''}</div>`;
-      }).join('')}</div>` : ''}
+      ${def('Tóm tắt bệnh án', summaryText)}
+      ${linked.length ? `<div class="def"><small>Cận lâm sàng${latestAfterDate ? `<span class="afterRxTag">Sau đơn → ${shortD(latestAfterDate)}</span>` : ''}</small>${labItemsHtml}</div>` : ''}
       <button type="button" class="small" data-a="openV:${v.id}">Xem đầy đủ lần khám →</button>
-    </div>${rxHtml}`;
+    </div>${hasCare(v) ? renderCareCards(v) : ''}`;
   }
 
   function renderCompareRx(v, prev) {
@@ -702,10 +844,26 @@
     const recent = cVisits.slice(0, 3).slice().reverse();
     const visitCard = recent.length ? `<div class="card"><h2>Đối chiếu lần khám</h2>
       <div class="tableScroll"><table class="stickyCol"><thead><tr><th>Mục</th>${recent.map(v => `<th>${vn(v.date)}</th>`).join('')}</tr></thead><tbody>
-        <tr><td><b>Triệu chứng</b></td>${recent.map(v => `<td style="min-width:155px;white-space:pre-wrap">${esc(examText(v)) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
+        <tr><td><b>Tóm tắt / Triệu chứng</b></td>${recent.map(v => `<td style="min-width:155px;white-space:pre-wrap">${esc(v.summary || examText(v)) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
         <tr><td><b>Mạch tượng</b></td>${recent.map(v => `<td>${esc(v.pulse) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
-        <tr><td><b>Chẩn đoán</b></td>${recent.map(v => `<td>${esc(v.diagnosis) || '<span class="muted">—</span>'}</td>`).join('')}</tr>
+        ${recent.some(v => tonguePics(v).length > 0) ? `<tr><td><b>Lưỡi</b></td>${recent.map(v => {
+          const tps = tonguePics(v);
+          if (!tps.length) return '<td class="muted">—</td>';
+          return `<td style="min-width:130px"><div class="cmpTongueList">${tps.map((t, ti) => {
+            const src = photoSrc(t.id), cap = t.comment || `Ảnh lưỡi ${ti + 1}`;
+            return src ? `<button type="button" class="cmpTongueBtn" data-a="photo:${esc(t.id)}|${encodeURIComponent(cap)}"><img src="${src}" alt="Ảnh lưỡi"><span>${esc(t.comment || 'Xem ảnh')}</span></button>` : `<span class="muted">${esc(cap)}</span>`;
+          }).join('')}</div></td>`;
+        }).join('')}</tr>` : ''}
+        <tr><td><b>Chẩn đoán &amp; Pháp trị</b></td>${recent.map(v => {
+          const { modern, yhct, method } = splitDiagnosisAndMethod(v);
+          const bits = [];
+          if (modern) bits.push(`<div><span class="diagTag modern">YHHĐ</span>${esc(modern)}</div>`);
+          if (yhct) bits.push(`<div><span class="diagTag yhct">YHCT</span>${esc(yhct)}</div>`);
+          if (method) bits.push(`<div style="color:var(--teal);margin-top:4px"><b>Pháp trị:</b> ${esc(method)}</div>`);
+          return `<td style="min-width:165px">${bits.join('') || '<span class="muted">—</span>'}</td>`;
+        }).join('')}</tr>
         <tr><td><b>Bài thuốc</b></td>${recent.map((v, i) => `<td style="min-width:170px">${renderCompareRx(v, i > 0 ? recent[i - 1] : null)}</td>`).join('')}</tr>
+        ${recent.some(v => v.acupuncture?.trim()) ? `<tr><td><b>Châm cứu</b></td>${recent.map(v => `<td style="white-space:pre-wrap">${esc(v.acupuncture) || '<span class="muted">—</span>'}</td>`).join('')}</tr>` : ''}
       </tbody></table></div></div>` : '';
 
     const { all, list, counts } = activeSeries(p);
@@ -713,9 +871,23 @@
     if (!list[metricIdx]) metricIdx = 0;
     const lab = list[metricIdx];
     const filters = [['blood', 'Máu', counts.blood], ['urine', 'Nước tiểu', counts.urine], ...(counts.other ? [['other', 'Khác', counts.other]] : []), ['all', 'Tất cả', all.length]];
+    const metricOptions = (() => {
+      const groups = [];
+      const gMap = new Map();
+      list.forEach((s, idx) => {
+        const pid = s.panel?.id || 'other', ptitle = s.panel?.title || 'Khác';
+        if (!gMap.has(pid)) { const o = { title: ptitle, items: [] }; gMap.set(pid, o); groups.push(o); }
+        gMap.get(pid).items.push({ s, idx });
+      });
+      if (groups.length <= 1) return list.map((s, idx) => `<option value="${idx}" ${idx === metricIdx ? 'selected' : ''}>${esc(s.name)} (${esc(s.rows.at(-1)?.value || '')})</option>`).join('');
+      return groups.map(g => `<optgroup label="${esc(g.title)}">${g.items.map(({ s, idx }) => `<option value="${idx}" ${idx === metricIdx ? 'selected' : ''}>${esc(s.name)} (${esc(s.rows.at(-1)?.value || '')})</option>`).join('')}</optgroup>`).join('');
+    })();
     const chartCard = lab ? `<div class="card">
-      <h2>${esc(lab.name)} <small class="muted">(${labGroupShort[lab.group]})</small></h2>
-      <div class="chipRow" style="margin-top:8px">${filters.map(([k, t, n]) => `<button type="button" class="chipBtn ${labFilter === k ? 'on' : ''}" data-a="labF:${k}">${t} (${n})</button>`).join('')}</div>
+      <div class="chartHeadRow">
+        <select id="mobMetricSelect" class="metricSelect" aria-label="Chọn chỉ số xét nghiệm">${metricOptions}</select>
+        <div class="periodRow">${[[6, '6T'], [12, '1N'], [0, 'Tất cả']].map(([val, lbl]) => `<button type="button" class="periodBtn ${chartPeriod === val ? 'on' : ''}" data-a="chartP:${val}">${lbl}</button>`).join('')}</div>
+      </div>
+      <div class="chipRow" style="margin-top:4px">${filters.map(([k, t, n]) => `<button type="button" class="chipBtn ${labFilter === k ? 'on' : ''}" data-a="labF:${k}">${t} (${n})</button>`).join('')}</div>
       <div id="mobPlot" class="chartBox"></div>
     </div>` : '';
 
@@ -757,7 +929,17 @@
         ${[['all', 'Tất cả'], ['blood', 'Máu'], ['urine', 'Nước tiểu'], ['other', 'Khác']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpGroup === k ? 'on' : ''}" data-a="cmpG:${k}">${t}</button>`).join('')}
         ${[['all', 'Tất cả'], ['approved', 'Đã duyệt']].map(([k, t]) => `<button type="button" class="chipBtn ${cmpScope === k ? 'on' : ''}" data-a="cmpS:${k}">${t}</button>`).join('')}
       </div>
-      ${ordered.length ? `<div class="tableScroll"><table class="stickyCol"><thead><tr><th>Chỉ số</th>${dates.map(d => `<th>${vn(d)}</th>`).join('')}</tr></thead><tbody>${labRows}</tbody></table></div>`
+      ${ordered.length ? `<div class="tableScroll"><table class="stickyCol"><thead><tr><th>Chỉ số</th>${dates.map(d => `<th>${vn(d)}</th>`).join('')}</tr>${(() => {
+        const rxs = rxMarkersForPatient(p);
+        if (!rxs.length) return '';
+        return `<tr class="rxLinkRow"><th>Đơn thuốc</th>${dates.map(dt => {
+          const prior = rxs.filter(v => v.date < dt).at(-1);
+          if (prior) return `<th><button type="button" class="rxColBtn" data-a="openV:${prior.id}"><b>Sau đơn ${shortD(prior.date)}</b>${prior.formula ? `<span>${esc(prior.formula)}</span>` : ''}</button></th>`;
+          const same = rxs.find(v => v.date === dt);
+          if (same) return `<th><button type="button" class="rxColBtn isBase" data-a="openV:${same.id}"><b>Nền ${shortD(same.date)}</b></button></th>`;
+          return '<th class="muted">—</th>';
+        }).join('')}</tr>`;
+      })()}</thead><tbody>${labRows}</tbody></table></div>`
         : '<p class="muted center">Không có chỉ số trong nhóm lọc này.</p>'}`}
     </div>`;
     return visitCard + chartCard + labCard;
@@ -777,21 +959,38 @@
     if (!el) return;
     const { list } = activeSeries(p), s = list[metricIdx];
     if (!s) return;
-    const rows = s.rows, last = rows.at(-1);
-    const refRow = [...rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || ''));
+    const cutoff = new Date();
+    const day = cutoff.getDate();
+    cutoff.setDate(1);
+    cutoff.setMonth(cutoff.getMonth() - chartPeriod);
+    cutoff.setDate(Math.min(day, new Date(cutoff.getFullYear(), cutoff.getMonth() + 1, 0).getDate()));
+    const cutoffIso = chartPeriod > 0 ? iso(cutoff) : '';
+    const rows = s.rows.filter(r => !cutoffIso || r.date >= cutoffIso);
+    if (!rows.length) {
+      el.innerHTML = '<p class="muted center" style="padding:36px 0">Không có kết quả trong khoảng thời gian này.</p>';
+      return;
+    }
+    const last = rows.at(-1);
+    const deltaText = mobDeltaText(last, rows.at(-2));
+    const refRow = [...rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || '')) || [...s.rows].reverse().find(r => referenceBounds(r.reference || '') || bpRefBounds(r.reference || ''));
     const bpRows = rows.filter(r => r.bp), numRows = rows.filter(r => r.val != null);
-    el.innerHTML = `<div class="chartVal"><strong>${esc(last.value)}</strong> <span>${esc(s.unit)}</span>${refRow ? `<span class="refChip">TC: ${esc(refRow.reference)}</span>` : ''}</div><div id="mobSvg" class="svgHost"></div>`;
+    el.innerHTML = `<div class="chartVal"><strong>${esc(last.value)}</strong> <span>${esc(s.unit)}</span>${deltaText ? `<span class="deltaPill">${esc(deltaText)}</span>` : ''}${refRow ? `<span class="refChip">TC: ${esc(refRow.reference)}</span>` : ''}</div><div id="mobSvg" class="svgHost"></div>`;
     const holder = $('#mobSvg');
     const w = holder.clientWidth || 320, h = holder.clientHeight || 220;
+
+    const rxMarkers = rows.length ? rxMarkersForPatient(p).filter(m => (!cutoffIso || m.date >= cutoffIso) && m.date >= shiftIsoDays(rows[0].date, -60)) : [];
+    const allDates = [...rows.map(r => r.date), ...rxMarkers.map(m => m.date)].filter(validDate);
+    const minT = allDates.length ? Math.min(...allDates.map(dayNum)) : 0;
+    const maxT = allDates.length ? Math.max(...allDates.map(dayNum)) : 0;
 
     if (bpRows.length && !numRows.length) {
       const br = bpRefBounds(refRow?.reference || '');
       const maxSys = br?.maxSys ?? 140, maxDia = br?.maxDia ?? 90;
       const allV = [...bpRows.flatMap(r => [r.bp.sys, r.bp.dia]), maxDia, maxSys];
       const step = 20, lo = Math.max(30, Math.floor((Math.min(...allV) - 10) / step) * step), hi = Math.ceil((Math.max(...allV) + 12) / step) * step;
-      const left = 36, right = w - 18, topY = 20, botY = h - 30;
+      const left = 36, right = w - 18, topY = 26, botY = h - 30;
       const y = v => botY - (botY - topY) * (v - lo) / (hi - lo);
-      const x = i => rows.length === 1 ? (left + right) / 2 : left + 12 + i * (right - left - 12) / (rows.length - 1);
+      const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 12 + (dayNum(d) - minT) * (right - left - 24) / (maxT - minT);
       const refYs = [y(maxSys), y(maxDia)];
       let svg = '';
       for (let v = lo; v <= hi; v += step) {
@@ -800,11 +999,12 @@
       }
       svg += `<line x1="${left}" y1="${y(maxSys)}" x2="${right + 6}" y2="${y(maxSys)}" stroke="#d6453a" stroke-width="1.4" stroke-dasharray="5 4"/><text class="bpValSys" x="${left - 6}" y="${y(maxSys) + 4}" text-anchor="end">${maxSys}</text>`;
       svg += `<line x1="${left}" y1="${y(maxDia)}" x2="${right + 6}" y2="${y(maxDia)}" stroke="#c96f1b" stroke-width="1.4" stroke-dasharray="5 4"/><text class="refLabel" x="${left - 6}" y="${y(maxDia) + 4}" text-anchor="end">${maxDia}</text>`;
-      let sysP = '', diaP = '', pts = '';
-      const stride = Math.max(1, Math.ceil(rows.length * 52 / (right - left)));
+      const rxSvg = renderRxSvgMarkers(rxMarkers, xDate, left, right, topY, botY);
+      let sysP = '', diaP = '', pts = '', lastLx = -999;
+      const lastX = xDate(last.date);
       rows.forEach((r, i) => {
-        const xx = x(i);
-        if (i === rows.length - 1 || (rows.length - 1 - i) % stride === 0) pts += `<text x="${xx}" y="${h - 8}" text-anchor="middle">${shortD(r.date)}</text>`;
+        const xx = xDate(r.date);
+        if (i === rows.length - 1 || (i === 0 && lastX - xx >= 44) || (i > 0 && xx - lastLx >= 46 && lastX - xx >= 42)) { pts += `<text x="${xx}" y="${h - 8}" text-anchor="middle">${shortD(r.date)}</text>`; lastLx = xx; }
         if (!r.bp) return;
         const ys = y(r.bp.sys), yd = y(r.bp.dia);
         sysP += (sysP ? 'L' : 'M') + xx + ' ' + ys;
@@ -812,7 +1012,7 @@
         pts += `<line x1="${xx}" y1="${ys}" x2="${xx}" y2="${yd}" stroke="#9db5b2" stroke-width="1.6"/><circle cx="${xx}" cy="${ys}" r="4" stroke="#d94e3f" fill="${r === last ? '#d94e3f' : '#fff'}" stroke-width="2"/><circle cx="${xx}" cy="${yd}" r="4" stroke="#087f72" fill="${r === last ? '#087f72' : '#fff'}" stroke-width="2"/>`;
         if (rows.length <= 6) pts += `<text class="bpValSys" x="${xx}" y="${ys - 8}" text-anchor="middle">${r.bp.sys}</text><text class="bpValDia" x="${xx}" y="${yd + 14}" text-anchor="middle">${r.bp.dia}</text>`;
       });
-      holder.innerHTML = `<svg width="100%" height="100%">${svg}${bpRows.length > 1 ? `<path d="${sysP}" fill="none" stroke="#d94e3f" stroke-width="2.2"/><path d="${diaP}" fill="none" stroke="#087f72" stroke-width="2.2"/>` : ''}${pts}</svg>`;
+      holder.innerHTML = `<svg width="100%" height="100%">${svg}${rxSvg}${bpRows.length > 1 ? `<path d="${sysP}" fill="none" stroke="#d94e3f" stroke-width="2.2"/><path d="${diaP}" fill="none" stroke="#087f72" stroke-width="2.2"/>` : ''}${pts}</svg>`;
       return;
     }
 
@@ -826,9 +1026,9 @@
     if (min === max) { lo -= step * 2; hi += step * 2; }
     const lbl = v => formatNum(Number(v.toPrecision(6)));
     const left = 16 + Math.max(lbl(lo).length, lbl(hi).length, bounds?.max != null ? lbl(bounds.max).length : 0, bounds?.min != null ? lbl(bounds.min).length : 0) * 7;
-    const right = w - 20, topY = 20, botY = h - 30;
+    const right = w - 20, topY = 26, botY = h - 30;
     const y = v => botY - (botY - topY) * (v - lo) / (hi - lo);
-    const x = i => rows.length === 1 ? (left + right) / 2 : left + 12 + i * (right - left - 12) / (rows.length - 1);
+    const xDate = d => !validDate(d) || minT === maxT ? (left + right) / 2 : left + 12 + (dayNum(d) - minT) * (right - left - 24) / (maxT - minT);
     const yMax = bounds?.max != null ? y(bounds.max) : null, yMin = bounds?.min != null ? y(bounds.min) : null;
     const refYs = [yMax, yMin].filter(v => v != null);
     let svg = '';
@@ -844,11 +1044,12 @@
       if (yMax != null) svg += `<line x1="${left}" y1="${yMax}" x2="${right + 6}" y2="${yMax}" stroke="#c96f1b" stroke-width="1.5" stroke-dasharray="5 4"/>${refTick(yMax, lbl(bounds.max))}`;
       if (yMin != null) svg += `<line x1="${left}" y1="${yMin}" x2="${right + 6}" y2="${yMin}" stroke="#c96f1b" stroke-width="1.5" stroke-dasharray="5 4"/>${refTick(yMin, lbl(bounds.min))}`;
     }
-    let path = '', pts = '';
-    const stride = Math.max(1, Math.ceil(rows.length * 52 / (right - left)));
+    const rxSvg = renderRxSvgMarkers(rxMarkers, xDate, left, right, topY, botY);
+    let path = '', pts = '', lastLx = -999;
+    const lastX = xDate(last.date);
     rows.forEach((r, i) => {
-      const xx = x(i);
-      if (i === rows.length - 1 || (rows.length - 1 - i) % stride === 0) pts += `<text x="${xx}" y="${h - 8}" text-anchor="middle">${shortD(r.date)}</text>`;
+      const xx = xDate(r.date);
+      if (i === rows.length - 1 || (i === 0 && lastX - xx >= 44) || (i > 0 && xx - lastLx >= 46 && lastX - xx >= 42)) { pts += `<text x="${xx}" y="${h - 8}" text-anchor="middle">${shortD(r.date)}</text>`; lastLx = xx; }
       if (r.val == null) return;
       const yy = y(r.val);
       path += (path ? 'L' : 'M') + xx + ' ' + yy;
@@ -858,7 +1059,7 @@
       pts += `<circle cx="${xx}" cy="${yy}" r="4.2" stroke="${col}" fill="${r === last ? col : '#fff'}" stroke-width="2.2"/>`;
       if (rows.length <= 6) pts += `<text class="val ${out ? 'outVal' : ''}" x="${xx}" y="${yy - 10}" text-anchor="middle">${esc(r.value)}</text>`;
     });
-    holder.innerHTML = `<svg width="100%" height="100%">${svg}${numRows.length > 1 ? `<path d="${path}" fill="none" stroke="#087f72" stroke-width="2.4" stroke-linecap="round"/>` : ''}${pts}</svg>`;
+    holder.innerHTML = `<svg width="100%" height="100%">${svg}${rxSvg}${numRows.length > 1 ? `<path d="${path}" fill="none" stroke="#087f72" stroke-width="2.4" stroke-linecap="round"/>` : ''}${pts}</svg>`;
   }
 
   function renderHistoryTab(p) {
@@ -871,7 +1072,7 @@
     </div>`;
     const histCard = `<div class="card"><h2>Lịch sử khám${cVisits.length ? ' (' + cVisits.length + ')' : ''}</h2>
       ${cVisits.map(v => `<button type="button" class="visitCard" data-a="openV:${v.id}">
-        <div><b>${vn(v.date)} · ${esc(visitTitle(v))}</b><small>${esc(v.diagnosis || examText(v).slice(0, 80) || 'Xem chi tiết')}</small></div>
+        <div><b>${vn(v.date)} · ${esc(visitTitle(v))}</b><small>${esc(v.summary || v.diagnosisModern || v.diagnosis || examText(v).slice(0, 80) || 'Xem chi tiết')}</small></div>
         <span class="muted">${v.labs?.length ? v.labs.length + ' XN · ' : ''}${v.photos?.length ? v.photos.length + ' ảnh' : '›'}</span>
       </button>`).join('') || '<p class="muted center">Chưa có lần khám.</p>'}
     </div>`;
@@ -916,21 +1117,14 @@
     <div class="page">
       ${labOnly ? (labCard || '<div class="card center muted">Chưa có chỉ số xét nghiệm.</div>') : `<div class="card"><h2>Nội dung khám</h2>
         ${def('Lý do khám', v.reason)}
-        ${def('Khám triệu chứng', examText(v))}
+        ${def('Tóm tắt bệnh án', v.summary)}
+        ${def('Bệnh án chi tiết', examText(v))}
         ${notes.length ? `<div class="def"><small>Ảnh bệnh án giấy</small>${thumbHtml(notes, i => 'Ảnh giấy ' + (i + 1))}</div>` : ''}
         ${def('Mạch tượng', v.pulse)}
         ${tongues.length ? `<div class="def"><small>Ảnh lưỡi</small>${thumbHtml(tongues, i => 'Ảnh lưỡi ' + (i + 1))}</div>` : ''}
       </div>
       ${labCard}
-      <div class="card"><h2>Chẩn đoán & Điều trị</h2>
-        ${def('Chẩn đoán', v.diagnosis)}
-        ${def('Tên bài thuốc', v.formula)}
-        ${v.herbs?.length ? `<div class="def"><small>Thành phần</small><div class="val">${v.herbs.map(h => esc(h.name) + ' <b>' + esc(h.dose) + '</b>').join('\n')}</div></div>` : ''}
-        ${def('Cách dùng & số thang', v.rxUse)}
-        ${def('Chế độ tập luyện', v.exercise)}
-        ${def('Chế độ dinh dưỡng', v.diet)}
-        ${def('Dặn dò & tái khám', v.plan)}
-      </div>`}
+      ${hasCare(v) ? renderCareCards(v) : ''}`}
     </div>`;
   }
 
@@ -955,7 +1149,30 @@
       case 'clearCache':
         await clearCachedVault(); cachedMeta = null; pendingFile = null; render(); toast('Đã xóa tệp khỏi thiết bị này'); break;
       case 'toggleSort': sortAlpha = !sortAlpha; render(); break;
-      case 'openP': selectedId = Number(arg); tab = 0; metricIdx = 0; labFilter = 'blood'; cmpLabsCollapsed = false; cmpCollapsedPanels = new Set(); screen = 'patient'; window.scrollTo(0, 0); render(); break;
+      case 'openP': selectedId = Number(arg); overviewVisitId = null; tab = 0; metricIdx = 0; chartPeriod = 0; labFilter = 'blood'; cmpLabsCollapsed = false; cmpCollapsedPanels = new Set(); screen = 'patient'; window.scrollTo(0, 0); render(); break;
+      case 'ovVisit': if (arg) { overviewVisitId = Number(arg); render(); } break;
+      case 'chartP': chartPeriod = Number(arg); render(); break;
+      case 'jumpMetric': {
+        const p = person();
+        const key = decodeURIComponent(arg || '');
+        if (p && key) {
+          tab = 1;
+          const all = series(p);
+          let idx = activeSeries(p).list.findIndex(s => s.key === key);
+          if (idx < 0) {
+            const found = all.find(s => s.key === key);
+            if (found) {
+              labFilter = found.group || 'all';
+              idx = activeSeries(p).list.findIndex(s => s.key === key);
+              if (idx < 0) { labFilter = 'all'; idx = activeSeries(p).list.findIndex(s => s.key === key); }
+            }
+          }
+          if (idx >= 0) metricIdx = idx;
+          render();
+          setTimeout(() => $('#mobPlot')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 40);
+        }
+        break;
+      }
       case 'backList': screen = 'list'; window.scrollTo(0, 0); render(); break;
       case 'backPatient': screen = 'patient'; window.scrollTo(0, 0); render(); break;
       case 'tab': tab = Number(arg); window.scrollTo(0, 0); render(); break;
@@ -994,6 +1211,16 @@
         break;
       }
       case 'closeLb': $('#viewer').hidden = true; $('#viewer').innerHTML = ''; break;
+    }
+  });
+
+  document.addEventListener('change', e => {
+    if (e.target.id === 'mobOvSelect') {
+      overviewVisitId = Number(e.target.value);
+      render();
+    } else if (e.target.id === 'mobMetricSelect') {
+      metricIdx = Number(e.target.value);
+      render();
     }
   });
 
